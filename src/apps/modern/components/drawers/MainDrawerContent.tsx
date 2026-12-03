@@ -1,6 +1,5 @@
 import Favorite from '@mui/icons-material/Favorite';
 import Home from '@mui/icons-material/Home';
-import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Icon from '@mui/material/Icon';
 import List from '@mui/material/List';
@@ -47,7 +46,7 @@ const MainDrawerContent = () => {
     const isHomeSelected = location.pathname === '/home' && (!location.search || location.search === '?tab=0');
 
     return (
-        <Box className='yt-drawer-content'>
+        <>
             {/* MAIN LINKS */}
             <List sx={{ paddingTop: 0 }}>
                 <ListItem disablePadding>
@@ -125,7 +124,7 @@ const MainDrawerContent = () => {
                     </List>
                 </>
             )}
-        </Box>
+        </>
     );
 };
 

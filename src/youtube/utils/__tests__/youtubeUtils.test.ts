@@ -35,6 +35,7 @@ import {
     parseVideoRouteHash
 } from '../platform';
 import { migrateDefaultSortPreferences, SORT_MIGRATION_FLAG_KEY } from '../sortMigration';
+import { buildLeafTopicEntries, cleanTopicSegment } from '../topicFolders';
 
 function createMockStorage(initial: Record<string, string>): Storage {
     const store: Record<string, string> = {};
@@ -552,5 +553,61 @@ describe('sortMigration', () => {
         storage.setItem('items-folder1-sortby', 'SortName');
         expect(migrateDefaultSortPreferences(storage)).toBe(false);
         expect(storage.getItem('items-folder1-sortby')).toBe('SortName');
+    });
+});
+
+describe('topicFolders helpers', () => {
+    it('cleans numeric prefixes while preserving non-empty fallback', () => {
+        expect(cleanTopicSegment('01 - Writing')).toBe('Writing');
+        expect(cleanTopicSegment('2-Numbered')).toBe('Numbered');
+        expect(cleanTopicSegment('03 -   ')).toBe('03 -');
+        expect(cleanTopicSegment('General')).toBe('General');
+    });
+
+    it('builds sorted leaf topic entries with deepest video assignment and skips empty folders', () => {
+        const directItems = [
+            { Id: 'f-w', Name: '01 - Writing', IsFolder: true, Path: '/media/study/01 - Writing' },
+            { Id: 'f-r', Name: '02 - Reading', IsFolder: true, Path: '/media/study/02 - Reading', RecursiveItemCount: 1 },
+            { Id: 'f-empty', Name: '03 - Empty', IsFolder: true, Path: '/media/study/03 - Empty', RecursiveItemCount: 0 }
+        ];
+        const allFolders = [
+            ...directItems,
+            { Id: 'f-w1', Name: 'Task 1', IsFolder: true, Path: '/media/study/01 - Writing/Task 1', RecursiveItemCount: 2 },
+            { Id: 'f-w2', Name: 'Task 2', IsFolder: true, Path: '/media/study/01 - Writing/Task 2', RecursiveItemCount: 1 }
+        ];
+        const allVideos = [
+            {
+                Id: 'v-old',
+                Name: 'Lesson 1',
+                Path: '/media/study/01 - Writing/Task 1/lesson1.mp4',
+                DateCreated: '2026-11-01T10:00:00Z'
+            },
+            {
+                Id: 'v-new',
+                Name: 'Lesson 2',
+                Path: '/media/study/01 - Writing/Task 1/lesson2.mp4',
+                DateCreated: '2026-11-05T10:00:00Z'
+            },
+            {
+                Id: 'v-r',
+                Name: 'Reading 1',
+                Path: '/media/study/02 - Reading/reading1.mp4',
+                DateCreated: '2026-11-03T10:00:00Z'
+            }
+        ];
+
+        const leaves = buildLeafTopicEntries('Study', directItems, allFolders, allVideos);
+
+        expect(leaves.map(l => `${l.eyebrow}::${l.title}::${l.count}`)).toEqual([
+            'Writing::Task 1::2',
+            'Writing::Task 2::1',
+            'STUDY::Reading::1'
+        ]);
+        expect(leaves[0].videos.map(v => v.Id)).toEqual(['v-new', 'v-old']);
+        expect(leaves[0].videoPaths).toEqual([
+            '/media/study/01 - Writing/Task 1/lesson2.mp4',
+            '/media/study/01 - Writing/Task 1/lesson1.mp4'
+        ]);
+        expect(leaves[2].videos.map(v => v.Id)).toEqual(['v-r']);
     });
 });

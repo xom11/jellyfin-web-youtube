@@ -7,6 +7,7 @@ import { useLiveSync } from './hooks/useLiveSync';
 import { useVideoDeepLink } from './hooks/useVideoDeepLink';
 import { isNativeAndroidShell } from './utils/platform';
 import { migrateDefaultSortPreferences } from './utils/sortMigration';
+import './theme/youtube.scss';
 
 let sortMigrationAttempted = false;
 

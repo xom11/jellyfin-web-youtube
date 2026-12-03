@@ -1,4 +1,4 @@
-import React, { type FC, useCallback } from 'react';
+import React, { type FC } from 'react';
 import {
     Link,
     URLSearchParamsInit,
@@ -8,10 +8,7 @@ import {
 } from 'react-router-dom';
 import SearchIcon from '@mui/icons-material/Search';
 import IconButton from '@mui/material/IconButton';
-import type { Theme } from '@mui/material/styles';
 import Tooltip from '@mui/material/Tooltip';
-import useMediaQuery from '@mui/material/useMediaQuery';
-import classNames from 'classnames';
 import globalize from 'lib/globalize';
 
 const getUrlParams = (searchParams: URLSearchParams) => {
@@ -33,56 +30,27 @@ const getUrlParams = (searchParams: URLSearchParams) => {
 const SearchButton: FC = () => {
     const location = useLocation();
     const [searchParams] = useSearchParams();
-    const isWideViewport = useMediaQuery((t: Theme) => t.breakpoints.up('sm'));
 
     const isSearchPath = location.pathname === '/search';
     const search = createSearchParams(getUrlParams(searchParams));
-    const searchLabel = globalize.translate('Search');
-    const createSearchLink = {
-        pathname: '/search',
-        search: search ? `?${search}` : undefined
-    };
-
-    const handlePillClick = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
-        if (isSearchPath) {
-            event.preventDefault();
-            const searchInput = document.getElementById('searchTextInput') as HTMLInputElement | null;
-            searchInput?.focus();
-        }
-    }, [ isSearchPath ]);
-
-    if (!isWideViewport) {
-        return (
-            <Tooltip title={searchLabel}>
-                <IconButton
-                    size='large'
-                    aria-label={searchLabel}
-                    color='inherit'
-                    component={Link}
-                    disabled={isSearchPath}
-                    to={createSearchLink}
-                    className='yt-search-icon-btn'
-                >
-                    <SearchIcon />
-                </IconButton>
-            </Tooltip>
-        );
-    }
+    const createSearchLink =
+        {
+            pathname: '/search',
+            search: search ? `?${search}` : undefined
+        };
 
     return (
-        <Tooltip title={searchLabel}>
-            <Link
+        <Tooltip title={globalize.translate('Search')}>
+            <IconButton
+                size='large'
+                aria-label={globalize.translate('Search')}
+                color='inherit'
+                component={Link}
+                disabled={isSearchPath}
                 to={createSearchLink}
-                aria-label={searchLabel}
-                aria-current={isSearchPath ? 'page' : undefined}
-                onClick={handlePillClick}
-                className={classNames('yt-search-pill', { 'is-active': isSearchPath })}
             >
-                <span className='yt-search-pill-text'>{searchLabel}</span>
-                <span className='yt-search-pill-btn' aria-hidden='true'>
-                    <SearchIcon fontSize='small' />
-                </span>
-            </Link>
+                <SearchIcon />
+            </IconButton>
         </Tooltip>
     );
 };

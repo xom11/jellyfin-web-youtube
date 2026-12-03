@@ -8,41 +8,26 @@ export const DEFAULT_COLOR_SCHEME: ColorSystemOptions = {
     palette: {
         mode: 'dark',
         primary: {
-            main: '#3ea6ff',
-            dark: '#258be6',
-            light: '#69b8ff',
-            contrastText: '#0f0f0f'
+            main: '#00a4dc'
         },
         secondary: {
-            main: '#3ea6ff',
-            contrastText: '#0f0f0f'
+            main: '#00a4dc'
         },
         background: {
-            default: '#0f0f0f',
-            paper: '#212121'
+            default: '#101010',
+            paper: '#202020'
         },
-        text: {
-            primary: '#f1f1f1',
-            secondary: '#aaa'
-        },
-        divider: 'rgba(255, 255, 255, 0.1)',
         action: {
-            hover: 'rgba(255, 255, 255, 0.1)',
-            focus: 'rgba(255, 255, 255, 0.14)',
-            selectedOpacity: 0.16
+            selectedOpacity: 0.2
         },
         starIcon: {
             main: '#f2b01e' // Yellow color
         },
         error: {
-            main: '#f03' // YouTube Red accent
+            main: '#c62828' // Red color
         },
         AppBar: {
-            defaultBg: '#0f0f0f'
-        },
-        Button: {
-            inheritContainedBg: '#272727',
-            inheritContainedHoverBg: '#3f3f3f'
+            defaultBg: '#202020'
         }
     }
 };
@@ -50,10 +35,9 @@ export const DEFAULT_COLOR_SCHEME: ColorSystemOptions = {
 /** The default customizations to the default MUI theme. */
 export const DEFAULT_THEME_OPTIONS: ThemeOptions = {
     typography: {
-        fontFamily: '"Noto Sans", "Roboto", Arial, sans-serif',
+        fontFamily: '"Noto Sans", sans-serif',
         button: {
-            textTransform: 'none',
-            fontWeight: 500
+            textTransform: 'none'
         },
         h1: {
             fontSize: '1.8rem'
@@ -76,45 +60,14 @@ export const DEFAULT_THEME_OPTIONS: ThemeOptions = {
         },
         MuiAppBar: {
             styleOverrides: {
-                root: {
-                    backgroundImage: 'none',
-                    boxShadow: 'none'
-                },
                 colorTransparent: ({ theme }) => ({
                     color: theme.vars.palette.text.primary
                 })
             }
         },
-        MuiPaper: {
-            styleOverrides: {
-                root: {
-                    backgroundImage: 'none'
-                }
-            }
-        },
-        MuiDrawer: {
-            styleOverrides: {
-                paper: {
-                    backgroundImage: 'none'
-                }
-            }
-        },
-        MuiMenu: {
-            styleOverrides: {
-                paper: {
-                    borderRadius: 12,
-                    backgroundImage: 'none'
-                }
-            }
-        },
         MuiButton: {
             defaultProps: {
                 variant: 'contained'
-            },
-            styleOverrides: {
-                root: {
-                    borderRadius: 18
-                }
             },
             variants: [
                 {
@@ -127,13 +80,6 @@ export const DEFAULT_THEME_OPTIONS: ThemeOptions = {
                     }
                 }
             ]
-        },
-        MuiTooltip: {
-            styleOverrides: {
-                tooltip: {
-                    fontSize: '0.75rem'
-                }
-            }
         },
         MuiFormControl: {
             defaultProps: {
