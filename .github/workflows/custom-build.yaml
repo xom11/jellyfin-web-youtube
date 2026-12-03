@@ -1,4 +1,5 @@
 name: Custom YouTube Web Build
+# Builds YouTube Dark jellyfin-web fork, verifies lint/tests/escheck, and publishes tag tarballs.
 
 on:
   push:
