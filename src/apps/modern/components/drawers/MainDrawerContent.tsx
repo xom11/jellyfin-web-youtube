@@ -17,10 +17,10 @@ import { useUserViews } from 'hooks/api/useUserViews';
 import { useApi } from 'hooks/useApi';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
+import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
 import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
-import LibraryIcon from '../LibraryIcon';
 import DrawerHeaderLink from './DrawerHeaderLink';
 
 const MainDrawerContent = () => {
@@ -30,17 +30,16 @@ const MainDrawerContent = () => {
     const webConfig = useWebConfig();
     const ytConfig = useYouTubeConfig();
 
-    const userViews = useMemo(() => {
+    const userViewEntries = useMemo(() => {
         const rawViews = userViewsData?.Items || [];
         return rawViews
             .filter(view => !isLibraryHidden(view.Id, ytConfig))
             .map((view, idx) => ({
                 view,
-                order: resolveLibraryAppearance(view, ytConfig, idx).order,
+                appearance: resolveLibraryAppearance(view, ytConfig, idx),
                 idx
             }))
-            .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.idx - b.idx))
-            .map(entry => entry.view);
+            .sort((a, b) => (a.appearance.order !== b.appearance.order ? a.appearance.order - b.appearance.order : a.idx - b.idx));
     }, [ userViewsData, ytConfig ]);
 
     const isHomeSelected = location.pathname === '/home' && (!location.search || location.search === '?tab=0');
@@ -98,7 +97,7 @@ const MainDrawerContent = () => {
             )}
 
             {/* LIBRARY LINKS */}
-            {userViews.length > 0 && (
+            {userViewEntries.length > 0 && (
                 <>
                     <Divider />
                     <List
@@ -109,13 +108,13 @@ const MainDrawerContent = () => {
                             </ListSubheader>
                         }
                     >
-                        {userViews.map(view => (
+                        {userViewEntries.map(({ view, appearance }) => (
                             <ListItem key={view.Id} disablePadding>
                                 <ListItemLink
                                     to={appRouter.getRouteUrl(view, { context: view.CollectionType }).substring(1)}
                                 >
                                     <ListItemIcon>
-                                        <LibraryIcon item={view} />
+                                        <LibraryBrandIcon item={view} appearance={appearance} />
                                     </ListItemIcon>
                                     <ListItemText primary={view.Name} />
                                 </ListItemLink>

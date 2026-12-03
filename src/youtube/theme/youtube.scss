@@ -1,68 +1,100 @@
-/* Global YouTube Dark (#0f0f0f) refinements, OSD scrubber & shared card helpers */
+/* Jellyfin-native styling preserved; focused enhancements for library nav pills,
+   touch direct-play targets, red progress/OSD scrubber bars, 4K & status badges. */
 
-html,
-body,
-.backgroundContainer:not(.withBackdrop),
-.nowPlayingPlaylist {
-    background-color: #0f0f0f;
-    background-image: none;
+.jf-lib-icon-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
 }
 
-body,
-html {
-    color: #f1f1f1;
+/* Top nav library pill accents & optional divider */
+.MuiAppBar-root a.MuiButton-root.jf-lib-nav-btn {
+    position: relative;
+    border-radius: 10px;
+    padding: 6px 12px;
+    min-height: 36px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-transform: none;
+    border: 1px solid transparent;
+    color: rgba(255, 255, 255, 0.84);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-/* Modern subtle scrollbars */
-* {
-    scrollbar-width: thin;
-    scrollbar-color: #3f3f3f #0f0f0f;
+.MuiAppBar-root a.MuiButton-root.jf-lib-nav-btn .MuiButton-startIcon {
+    color: var(--lib-color, #38bdf8);
+    margin-right: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 
-::-webkit-scrollbar-track {
-    box-shadow: none;
-    background-color: #0f0f0f;
+.MuiAppBar-root a.MuiButton-root.jf-lib-nav-btn--divider {
+    margin-left: 14px !important;
 }
 
-::-webkit-scrollbar-track-piece {
-    background-color: #0f0f0f;
+.MuiAppBar-root a.MuiButton-root.jf-lib-nav-btn--divider::after {
+    content: "";
+    position: absolute;
+    left: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1px;
+    height: 18px;
+    background: rgba(255, 255, 255, 0.16);
+    pointer-events: none;
 }
 
-.layout-desktop ::-webkit-scrollbar,
-.layout-tv ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-}
-
-::-webkit-scrollbar-thumb:horizontal,
-::-webkit-scrollbar-thumb:vertical {
-    border-radius: 999px;
-    background: #3f3f3f;
-}
-
-@media (hover: hover) and (pointer: fine) {
-    ::-webkit-scrollbar-thumb:horizontal:hover,
-    ::-webkit-scrollbar-thumb:vertical:hover {
-        background: #606060;
+@media (min-width: 1200px) {
+    .MuiAppBar-root button.jf-nav-more-hidden-desktop {
+        display: none !important;
     }
 }
 
-/* Subtle flat YouTube-style header & drawer surfaces without modifying upstream layouts */
-.skinHeader:not(.osdHeader),
-.MuiAppBar-root {
-    background-color: rgba(15, 15, 15, 0.96) !important;
-    background-image: none !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: none !important;
+@media (hover: hover) and (pointer: fine) {
+    .MuiAppBar-root a.MuiButton-root.jf-lib-nav-btn:hover {
+        background-color: rgba(var(--lib-rgb, 0, 164, 220), 0.14) !important;
+        border-color: rgba(var(--lib-rgb, 0, 164, 220), 0.34);
+        color: #fff;
+    }
 }
 
-.MuiDrawer-paper {
-    background-color: #0f0f0f !important;
-    background-image: none !important;
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
+.MuiAppBar-root a.MuiButton-root.jf-lib-nav-btn.is-active {
+    background-color: rgba(var(--lib-rgb, 0, 164, 220), 0.2) !important;
+    border-color: rgba(var(--lib-rgb, 0, 164, 220), 0.52);
+    color: var(--lib-color-strong, #7dd3fc) !important;
 }
 
-/* StatusFilterBar (inline & floating on library/list pages) */
+/* Touch: full thumbnail plays directly on mobile & tablet */
+.cardOverlayButton-br:has(> [data-action="play"]) {
+    position: static;
+}
+
+.cardOverlayButton-br[data-action="play"],
+.cardOverlayButton-br > [data-action="play"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    box-sizing: border-box;
+    border-radius: inherit;
+}
+
+@media (hover: none) {
+    .cardOverlayContainer > .cardOverlayFab-primary {
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        border-radius: inherit;
+        background: transparent;
+        transform: none;
+    }
+}
+
+/* StatusFilterBar (inline on Home & floating on library/list pages) */
 .yt-status-filter-bar {
     display: inline-flex;
     align-items: center;
@@ -95,10 +127,10 @@ html {
     gap: 0.35rem;
     height: 30px;
     padding: 0 0.7rem;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
-    background-color: #272727;
-    color: #f1f1f1;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.9);
     font-family: inherit;
     font-size: 0.8125rem;
     font-weight: 500;
@@ -115,7 +147,7 @@ html {
     &.is-active {
         background-color: #f1f1f1;
         border-color: #f1f1f1;
-        color: #0f0f0f;
+        color: #101010;
         font-weight: 600;
     }
 
@@ -139,29 +171,11 @@ html {
 
 @media (hover: hover) and (pointer: fine) {
     .yt-status-filter-chip:not(.is-active):hover {
-        background-color: #3f3f3f;
+        background-color: rgba(255, 255, 255, 0.16);
     }
 }
 
-/* Global legacy & modern card refinements */
-.cardBox:not(.visualCardBox) .cardPadder,
-.cardContent,
-.cardImageContainer,
-.blurhash-canvas,
-.cardOverlayContainer {
-    border-radius: 12px;
-}
-
-.cardBox:not(.visualCardBox) .cardPadder {
-    background-color: #181818;
-}
-
-.visualCardBox {
-    background-color: #181818;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px;
-}
-
+/* Red watch progress bar, 4K & YouTube status badges across cards */
 .card.jf-yt-filtered-out {
     display: none !important;
 }
@@ -184,8 +198,6 @@ html {
     z-index: 3;
     height: 3px;
     background-color: rgba(255, 255, 255, 0.24);
-    border-bottom-left-radius: 12px;
-    border-bottom-right-radius: 12px;
     overflow: hidden;
     pointer-events: none;
 }
@@ -213,7 +225,7 @@ html {
     height: 18px;
     padding: 0 0.35rem;
     border-radius: 4px;
-    background-color: rgba(15, 15, 15, 0.85);
+    background-color: rgba(16, 16, 16, 0.85);
     border: 1px solid rgba(255, 255, 255, 0.22);
     color: #f1f1f1;
     font-size: 0.6875rem;
@@ -234,25 +246,7 @@ html {
     pointer-events: auto;
 }
 
-@media (hover: hover) and (pointer: fine) {
-    .card-hoverable .cardImageContainer {
-        transition: transform 0.2s ease;
-    }
-
-    .card-hoverable:hover .cardImageContainer {
-        transform: scale(1.02);
-    }
-}
-
-/* Video OSD YouTube red scrubber & dark gradient bars */
-.videoOsdBottom {
-    background: linear-gradient(0deg, rgba(15, 15, 15, 0.92) 0%, rgba(15, 15, 15, 0) 100%);
-}
-
-.skinHeader-withBackground.osdHeader {
-    background: linear-gradient(180deg, rgba(15, 15, 15, 0.88) 0%, rgba(15, 15, 15, 0) 100%);
-}
-
+/* Video OSD YouTube red scrubber bar */
 #videoOsdPage .mdl-slider {
     color: #f03;
 }

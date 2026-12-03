@@ -3,6 +3,7 @@ import { createElement, useEffect, type FC } from 'react';
 import { mountChapterBarController } from './components/ChapterBarController';
 import { mountLegacyCardEnhancer } from './components/LegacyCardEnhancer';
 import MiniPlayerOverlay from './components/MiniPlayerOverlay';
+import { mountYouTubePlayerShortcuts } from './components/YouTubePlayerShortcuts';
 import { useLiveSync } from './hooks/useLiveSync';
 import { useVideoDeepLink } from './hooks/useVideoDeepLink';
 import { isNativeAndroidShell } from './utils/platform';
@@ -24,13 +25,14 @@ export const YouTubeRuntime: FC = () => {
 
     useEffect(() => {
         const unmountCards = mountLegacyCardEnhancer();
-        const unmountChapters = isNativeAndroidShell() ?
-            undefined :
-            mountChapterBarController();
+        const nativeAndroid = isNativeAndroidShell();
+        const unmountChapters = nativeAndroid ? undefined : mountChapterBarController();
+        const unmountShortcuts = nativeAndroid ? undefined : mountYouTubePlayerShortcuts();
 
         return () => {
             unmountCards();
             unmountChapters?.();
+            unmountShortcuts?.();
         };
     }, []);
 

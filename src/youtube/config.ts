@@ -28,6 +28,7 @@ export interface LibrarySectionConfig {
     rgb?: string;
     strongColor?: string;
     folderDepth?: number;
+    dividerBefore?: boolean;
 }
 
 export interface BrandingConfig {
@@ -35,8 +36,14 @@ export interface BrandingConfig {
     shortTitle?: string;
 }
 
+export interface YouTubeUiConfig {
+    hideTopFavorites?: boolean;
+    hideDesktopOverflowMore?: boolean;
+}
+
 export interface YouTubeWebConfig {
     branding?: BrandingConfig;
+    ui?: YouTubeUiConfig;
     hiddenLibraryIds?: string[];
     sections?: LibrarySectionConfig[];
     statusFeed?: StatusFeedConfig;
@@ -46,6 +53,10 @@ export const DEFAULT_YOUTUBE_CONFIG: YouTubeWebConfig = {
     branding: {
         appTitle: 'YouTube',
         shortTitle: 'YT'
+    },
+    ui: {
+        hideTopFavorites: false,
+        hideDesktopOverflowMore: false
     },
     hiddenLibraryIds: [],
     sections: [],
@@ -88,6 +99,10 @@ function cloneDefaultConfig(): YouTubeWebConfig {
         branding: {
             appTitle: DEFAULT_YOUTUBE_CONFIG.branding?.appTitle,
             shortTitle: DEFAULT_YOUTUBE_CONFIG.branding?.shortTitle
+        },
+        ui: {
+            hideTopFavorites: Boolean(DEFAULT_YOUTUBE_CONFIG.ui?.hideTopFavorites),
+            hideDesktopOverflowMore: Boolean(DEFAULT_YOUTUBE_CONFIG.ui?.hideDesktopOverflowMore)
         },
         hiddenLibraryIds: [],
         sections: [],
@@ -176,7 +191,7 @@ function sanitizeKeyRules(rawRules: unknown): StatusKeyRule[] {
     return rules;
 }
 
-const SECTION_STRING_KEYS: Array<keyof Omit<LibrarySectionConfig, 'id' | 'folderDepth'>> = [
+const SECTION_STRING_KEYS: Array<keyof Omit<LibrarySectionConfig, 'id' | 'folderDepth' | 'dividerBefore'>> = [
     'nameMatch',
     'label',
     'icon',
@@ -208,6 +223,10 @@ function sanitizeSection(item: unknown): LibrarySectionConfig | null {
     const folderDepth = item['folderDepth'];
     if (typeof folderDepth === 'number' && Number.isFinite(folderDepth)) {
         section.folderDepth = folderDepth;
+    }
+
+    if (typeof item['dividerBefore'] === 'boolean') {
+        section.dividerBefore = item['dividerBefore'];
     }
 
     return section;
@@ -294,6 +313,19 @@ function mergeStatusFeed(rawFeed: unknown, merged: YouTubeWebConfig): void {
     merged.statusFeed!.keyRules = sanitizeKeyRules(rawFeed['keyRules']);
 }
 
+function mergeUiConfig(rawUi: unknown, merged: YouTubeWebConfig): void {
+    if (!isPlainObject(rawUi)) {
+        return;
+    }
+
+    if (typeof rawUi['hideTopFavorites'] === 'boolean') {
+        merged.ui!.hideTopFavorites = rawUi['hideTopFavorites'];
+    }
+    if (typeof rawUi['hideDesktopOverflowMore'] === 'boolean') {
+        merged.ui!.hideDesktopOverflowMore = rawUi['hideDesktopOverflowMore'];
+    }
+}
+
 function mergeConfig(raw: unknown): YouTubeWebConfig {
     const merged = cloneDefaultConfig();
     if (!isPlainObject(raw)) {
@@ -301,6 +333,7 @@ function mergeConfig(raw: unknown): YouTubeWebConfig {
     }
 
     mergeBranding(raw['branding'], merged);
+    mergeUiConfig(raw['ui'], merged);
     mergeHiddenLibraryIds(raw['hiddenLibraryIds'], merged);
 
     if (Array.isArray(raw['sections'])) {

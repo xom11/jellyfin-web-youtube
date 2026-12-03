@@ -134,6 +134,8 @@ export interface ResolvedLibraryAppearance {
     id: string;
     label: string;
     icon: string;
+    hasCustomIcon: boolean;
+    dividerBefore: boolean;
     color: string;
     rgb: string;
     strongColor: string;
@@ -239,6 +241,8 @@ export function resolveLibraryAppearance(
     const strongColor = sec?.strongColor || sec?.color || palette.strongColor;
     const label = sec?.label || rawName || 'Library';
     const icon = sec?.icon || 'folder';
+    const hasCustomIcon = Boolean(sec?.icon);
+    const dividerBefore = Boolean(sec?.dividerBefore);
     const folderDepth = typeof sec?.folderDepth === 'number'
         && Number.isFinite(sec.folderDepth)
         && sec.folderDepth >= 0 ?
@@ -250,6 +254,8 @@ export function resolveLibraryAppearance(
         id,
         label,
         icon,
+        hasCustomIcon,
+        dividerBefore,
         color,
         rgb,
         strongColor,

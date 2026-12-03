@@ -9,6 +9,7 @@ import globalize from 'lib/globalize';
 import { history as routerHistory } from 'RootAppRouter';
 import Events from 'utils/events';
 
+import { registerMiniPlayerHooks } from '../miniPlayerBus';
 import { isNativeAndroidShell, isVideoRoute } from '../utils/platform';
 import './MiniPlayerOverlay.scss';
 
@@ -690,6 +691,29 @@ const MiniPlayerOverlay: FC = () => {
             overlay.removeEventListener('touchcancel', onTouchEnd);
         };
     }, [closeMiniPlayer, expandMiniPlayer, leaveMiniModeUiOnly, miniContainer, nativeAndroid]);
+
+    useEffect(() => {
+        if (nativeAndroid) {
+            return undefined;
+        }
+        return registerMiniPlayerHooks({
+            isActive: () => miniActiveRef.current,
+            minimize: () => {
+                if (miniActiveRef.current || !hasActiveHtmlVideo()) {
+                    return false;
+                }
+                minimizeActiveVideo();
+                return true;
+            },
+            expand: () => {
+                if (!miniActiveRef.current) {
+                    return false;
+                }
+                expandMiniPlayer();
+                return true;
+            }
+        });
+    }, [expandMiniPlayer, minimizeActiveVideo, nativeAndroid]);
 
     const progressStyle = useMemo(
         () => ({ width: `${progressPct.toFixed(2)}%` }),

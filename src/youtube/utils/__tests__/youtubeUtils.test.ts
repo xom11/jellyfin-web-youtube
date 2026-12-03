@@ -34,6 +34,12 @@ import {
     normalizeId,
     parseVideoRouteHash
 } from '../platform';
+import {
+    computeChapterJumpTarget,
+    computeRelativeSeekTicks,
+    pickSubtitleToggleTarget,
+    TICKS_PER_SECOND
+} from '../playerShortcuts';
 import { migrateDefaultSortPreferences, SORT_MIGRATION_FLAG_KEY } from '../sortMigration';
 import { buildLeafTopicEntries, cleanTopicSegment } from '../topicFolders';
 
@@ -361,6 +367,8 @@ describe('configMatcher utils', () => {
             id: 'liba1111',
             label: 'Channel Renders',
             icon: 'smart_display',
+            hasCustomIcon: true,
+            dividerBefore: false,
             color: '#ff0033',
             rgb: '255, 0, 51',
             strongColor: '#ff0033',
@@ -372,6 +380,8 @@ describe('configMatcher utils', () => {
             id: 'libother',
             label: 'Video Archive',
             icon: 'archive',
+            hasCustomIcon: true,
+            dividerBefore: false,
             color: '#3ea6ff',
             rgb: '62, 166, 255',
             strongColor: '#65b8ff',
@@ -383,6 +393,8 @@ describe('configMatcher utils', () => {
         expect(fallback.label).toBe('General');
         expect(fallback.order).toBe(4);
         expect(fallback.color).toBe('#2ba640');
+        expect(fallback.hasCustomIcon).toBe(false);
+        expect(fallback.dividerBefore).toBe(false);
     });
 
     it('checks hidden libraries using normalized IDs', () => {
@@ -408,8 +420,9 @@ describe('config and statusFeed loaders', () => {
                 ok: true,
                 json: async () => ({
                     branding: { appTitle: 'DemoTube' },
+                    ui: { hideTopFavorites: true, hideDesktopOverflowMore: true },
                     hiddenLibraryIds: ['Lib-Hide-1'],
-                    sections: [{ id: 'Sec-1', label: 'Section One' }],
+                    sections: [{ id: 'Sec-1', label: 'Section One', dividerBefore: true }],
                     statusFeed: { url: 'https://example.invalid/feed.json', pollIntervalMs: 30000 }
                 })
             });
@@ -426,8 +439,10 @@ describe('config and statusFeed loaders', () => {
         const loadedCfg = await loadYouTubeConfig(true);
         expect(loadedCfg.branding?.appTitle).toBe('DemoTube');
         expect(loadedCfg.branding?.shortTitle).toBe('YT');
+        expect(loadedCfg.ui).toEqual({ hideTopFavorites: true, hideDesktopOverflowMore: true });
         expect(loadedCfg.hiddenLibraryIds).toEqual(['libhide1']);
         expect(loadedCfg.sections?.[0]?.id).toBe('sec1');
+        expect(loadedCfg.sections?.[0]?.dividerBefore).toBe(true);
         expect(getCachedYouTubeConfig().branding?.appTitle).toBe('DemoTube');
         expect(listener).toHaveBeenCalledTimes(1);
 
@@ -609,5 +624,49 @@ describe('topicFolders helpers', () => {
             '/media/study/01 - Writing/Task 1/lesson1.mp4'
         ]);
         expect(leaves[2].videos.map(v => v.Id)).toEqual(['v-r']);
+    });
+});
+
+describe('playerShortcuts helpers', () => {
+    it('clamps relative seek ticks within [0, runtime - margin]', () => {
+        expect(computeRelativeSeekTicks(3 * TICKS_PER_SECOND, -10, 60 * TICKS_PER_SECOND)).toBe(0);
+        expect(computeRelativeSeekTicks(20 * TICKS_PER_SECOND, 10, 60 * TICKS_PER_SECOND)).toBe(30 * TICKS_PER_SECOND);
+        expect(computeRelativeSeekTicks(55 * TICKS_PER_SECOND, 10, 60 * TICKS_PER_SECOND)).toBe(595000000);
+        expect(computeRelativeSeekTicks(20 * TICKS_PER_SECOND, -5, null)).toBe(15 * TICKS_PER_SECOND);
+    });
+
+    it('jumps chapters with 3-second restart threshold on previous', () => {
+        const segments = [
+            { index: 0, apiIndex: 0, name: 'Intro', startTicks: 0, endTicks: 20 * TICKS_PER_SECOND, imageTag: '' },
+            { index: 1, apiIndex: 1, name: 'Body', startTicks: 20 * TICKS_PER_SECOND, endTicks: 50 * TICKS_PER_SECOND, imageTag: '' },
+            { index: 2, apiIndex: 2, name: 'End', startTicks: 50 * TICKS_PER_SECOND, endTicks: 70 * TICKS_PER_SECOND, imageTag: '' }
+        ];
+
+        expect(computeChapterJumpTarget(segments, 5 * TICKS_PER_SECOND, 'next')).toEqual({
+            targetTicks: 20 * TICKS_PER_SECOND,
+            chapterName: 'Body'
+        });
+        expect(computeChapterJumpTarget(segments, 60 * TICKS_PER_SECOND, 'next')).toBeNull();
+        expect(computeChapterJumpTarget(segments, 25 * TICKS_PER_SECOND, 'prev')).toEqual({
+            targetTicks: 20 * TICKS_PER_SECOND,
+            chapterName: 'Body'
+        });
+        expect(computeChapterJumpTarget(segments, 22 * TICKS_PER_SECOND, 'prev')).toEqual({
+            targetTicks: 0,
+            chapterName: 'Intro'
+        });
+    });
+
+    it('picks subtitle toggle target remembering last stream and defaulting gracefully', () => {
+        const streams = [
+            { Index: 2, DisplayTitle: 'English', IsDefault: false },
+            { Index: 3, DisplayTitle: 'Vietnamese', IsDefault: true }
+        ];
+
+        expect(pickSubtitleToggleTarget([], -1)).toBeNull();
+        expect(pickSubtitleToggleTarget(streams, 3)).toEqual({ nextIndex: -1, label: 'CC Off' });
+        expect(pickSubtitleToggleTarget(streams, -1, 2)).toEqual({ nextIndex: 2, label: 'English' });
+        expect(pickSubtitleToggleTarget(streams, -1, 99)).toEqual({ nextIndex: 3, label: 'Vietnamese' });
+        expect(pickSubtitleToggleTarget(streams, -1)).toEqual({ nextIndex: 3, label: 'Vietnamese' });
     });
 });

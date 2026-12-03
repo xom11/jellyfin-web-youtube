@@ -1,0 +1,44 @@
+.jf-yt-osd-toast,
+.jf-yt-speed-pill {
+    position: fixed;
+    left: 50%;
+    z-index: 1200;
+    transform: translateX(-50%);
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.48rem 0.95rem;
+    border-radius: 999px;
+    background-color: rgba(16, 16, 16, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    max-width: min(82vw, 360px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.jf-yt-speed-pill {
+    top: 10%;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+
+    &.is-visible {
+        opacity: 1;
+    }
+}
+
+.jf-yt-osd-toast {
+    top: 17%;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+
+    &.is-visible {
+        opacity: 1;
+    }
+}

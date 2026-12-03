@@ -20,6 +20,7 @@ import { useApi } from 'hooks/useApi';
 import useCurrentTab from 'hooks/useCurrentTab';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
+import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
 import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
@@ -80,17 +81,31 @@ const UserViewNav = () => {
         isPending
     } = useUserViews({ userId: user?.Id });
 
-    const visibleViews = useMemo(() => {
+    const visibleViewEntries = useMemo(() => {
         const items = (userViews?.Items || []).filter(view => !isLibraryHidden(view.Id, ytConfig));
         return items
             .map((view, idx) => ({
                 view,
-                order: resolveLibraryAppearance(view, ytConfig, idx).order,
+                appearance: resolveLibraryAppearance(view, ytConfig, idx),
                 idx
             }))
-            .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.idx - b.idx))
-            .map(entry => entry.view);
+            .sort((a, b) => (a.appearance.order !== b.appearance.order ? a.appearance.order - b.appearance.order : a.idx - b.idx));
     }, [ userViews, ytConfig ]);
+
+    const visibleViews = useMemo(
+        () => visibleViewEntries.map(entry => entry.view),
+        [ visibleViewEntries ]
+    );
+
+    const appearanceById = useMemo(() => {
+        const map = new Map<string, ReturnType<typeof resolveLibraryAppearance>>();
+        for (const entry of visibleViewEntries) {
+            if (entry.view.Id) {
+                map.set(entry.view.Id, entry.appearance);
+            }
+        }
+        return map;
+    }, [ visibleViewEntries ]);
 
     const navItems = useMemo(() => [
         ...(menuLinks || []),
@@ -138,15 +153,17 @@ const UserViewNav = () => {
 
     return (
         <>
-            <Button
-                variant='text'
-                color={(currentUserView?.Id === MetaView.Favorites.Id) ? 'primary' : 'inherit'}
-                startIcon={<Favorite />}
-                component={Link}
-                to='/home?tab=1'
-            >
-                {globalize.translate(MetaView.Favorites.Name)}
-            </Button>
+            {!ytConfig.ui?.hideTopFavorites && (
+                <Button
+                    variant='text'
+                    color={(currentUserView?.Id === MetaView.Favorites.Id) ? 'primary' : 'inherit'}
+                    startIcon={<Favorite />}
+                    component={Link}
+                    to='/home?tab=1'
+                >
+                    {globalize.translate(MetaView.Favorites.Name)}
+                </Button>
+            )}
 
             {primaryNavItems?.map(navItem => {
                 if ('url' in navItem) {
@@ -166,14 +183,37 @@ const UserViewNav = () => {
                     );
                 }
 
+                const appearance = navItem.Id ? appearanceById.get(navItem.Id) : undefined;
+                const isSelected = navItem.Id === currentUserView?.Id;
+                const libClassParts: string[] = [];
+                if (appearance) {
+                    libClassParts.push('jf-lib-nav-btn');
+                    if (appearance.dividerBefore) {
+                        libClassParts.push('jf-lib-nav-btn--divider');
+                    }
+                    if (isSelected) {
+                        libClassParts.push('is-active');
+                    }
+                }
+                const libClassName = libClassParts.length > 0 ? libClassParts.join(' ') : undefined;
+                const libStyle = appearance ?
+                    ({
+                        ['--lib-color' as string]: appearance.color,
+                        ['--lib-color-strong' as string]: appearance.strongColor,
+                        ['--lib-rgb' as string]: appearance.rgb
+                    } as React.CSSProperties) :
+                    undefined;
+
                 return (
                     <Button
                         key={navItem.Id}
                         variant='text'
-                        color={(navItem.Id === currentUserView?.Id) ? 'primary' : 'inherit'}
-                        startIcon={<LibraryIcon item={navItem} />}
+                        color={isSelected ? 'primary' : 'inherit'}
+                        startIcon={appearance ? <LibraryBrandIcon item={navItem} appearance={appearance} /> : <LibraryIcon item={navItem} />}
                         component={Link}
                         to={appRouter.getRouteUrl(navItem, { context: navItem.CollectionType }).substring(1)}
+                        className={libClassName}
+                        style={libStyle}
                     >
                         {navItem.Name}
                     </Button>
@@ -189,6 +229,7 @@ const UserViewNav = () => {
                         aria-controls={OVERFLOW_MENU_ID}
                         aria-haspopup='true'
                         onClick={onOverflowButtonClick}
+                        className={ytConfig.ui?.hideDesktopOverflowMore ? 'jf-nav-more-hidden-desktop' : undefined}
                     >
                         {globalize.translate('ButtonMore')}
                     </Button>

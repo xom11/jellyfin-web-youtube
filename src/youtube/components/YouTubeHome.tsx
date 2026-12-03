@@ -10,7 +10,7 @@ import { getImageApi } from '@jellyfin/sdk/lib/utils/api/image-api';
 import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import classNames from 'classnames';
-import React, { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { type FC, useCallback, useEffect, useMemo, useState } from 'react';
 
 import itemContextMenu from 'components/itemContextMenu';
 import { playbackManager } from 'components/playback/playbackmanager';
@@ -35,19 +35,14 @@ import { formatDurationTicks, formatRelativeDate, getWatchProgress } from '../ut
 import { isJellyfinItem4K, normalizeId } from '../utils/platform';
 import { buildLeafTopicEntries, type LeafTopicEntry } from '../utils/topicFolders';
 
+import { renderLibraryGlyph } from './LibraryBrandIcon';
 import { StatusFilterBar, type StatusFilterValue } from './StatusFilterBar';
 import './YouTubeHome.scss';
 
-const SESSION_CHIP_KEY = 'jfYtHomeActiveChip';
-const SESSION_SUBTOPIC_KEY = 'jfYtHomeActiveSubTopic';
 const SESSION_STATUS_KEY = 'jfYtHomeStatusFilter';
-
-const CHIP_TOPICS = 'topics';
-const CHIP_RECENT = 'recent';
 const FLAT_GRID_LIMIT = 8;
 const STRIP_DISPLAY_LIMIT = 12;
-const PAGE_STEP = 60;
-const SKELETON_IDS = ['sk-1', 'sk-2', 'sk-3', 'sk-4', 'sk-5', 'sk-6', 'sk-7', 'sk-8'];
+const SKELETON_IDS = ['sk-1', 'sk-2', 'sk-3', 'sk-4', 'sk-5', 'sk-6'];
 
 const FEED_ITEM_FIELDS: ItemFields[] = [
     ItemFields.Path,
@@ -80,41 +75,33 @@ interface EnrichedVideoEntry {
     item: BaseItemDto;
     lib: BaseItemDto;
     appearance: ResolvedLibraryAppearance;
-    topicTitle?: string;
     statusInfo: StatusFeedEntry | null;
     statusState: VideoStatusState;
 }
 
-function readSessionValue(key: string, fallback: string): string {
-    try {
-        return window.sessionStorage.getItem(key) || fallback;
-    } catch {
-        return fallback;
-    }
-}
-
-function writeSessionValue(key: string, value: string): void {
-    try {
-        window.sessionStorage.setItem(key, value);
-    } catch {
-        // Ignore restricted storage
-    }
-}
-
-function readInitialChip(): string {
-    const raw = readSessionValue(SESSION_CHIP_KEY, CHIP_TOPICS);
-    if (raw === 'all') {
-        return CHIP_TOPICS;
-    }
-    return raw || CHIP_TOPICS;
+interface SectionRenderItem {
+    entry: VisibleLibraryEntry;
+    data?: LibrarySectionData;
 }
 
 function readInitialStatusFilter(): StatusFilterValue {
-    const raw = readSessionValue(SESSION_STATUS_KEY, 'all');
-    if (raw === 'published' || raw === 'unpublished' || raw === 'all') {
-        return raw;
+    try {
+        const raw = window.sessionStorage.getItem(SESSION_STATUS_KEY) || 'all';
+        if (raw === 'published' || raw === 'unpublished' || raw === 'all') {
+            return raw;
+        }
+        return 'all';
+    } catch {
+        return 'all';
     }
-    return 'all';
+}
+
+function writeStatusFilter(value: StatusFilterValue): void {
+    try {
+        window.sessionStorage.setItem(SESSION_STATUS_KEY, value);
+    } catch {
+        // Ignore restricted storage
+    }
 }
 
 function isVietnameseLocale(): boolean {
@@ -128,19 +115,10 @@ function isVietnameseLocale(): boolean {
 
 function getCategoryStyle(appearance: ResolvedLibraryAppearance): React.CSSProperties {
     return {
-        ['--yt-cat-color' as string]: appearance.color,
-        ['--yt-cat-rgb' as string]: appearance.rgb,
-        ['--yt-cat-strong' as string]: appearance.strongColor
+        ['--jf-hl-color' as string]: appearance.color,
+        ['--jf-hl-rgb' as string]: appearance.rgb,
+        ['--jf-hl-strong' as string]: appearance.strongColor
     };
-}
-
-function getDateSortValue(item: BaseItemDto): number {
-    const raw = item.DateCreated || item.PremiereDate || '';
-    if (!raw) {
-        return 0;
-    }
-    const parsed = Date.parse(raw);
-    return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 function getCardThumbnailUrl(
@@ -194,99 +172,12 @@ function getCardThumbnailUrl(
     return undefined;
 }
 
-function hasNonAsciiChar(value: string): boolean {
-    for (let i = 0; i < value.length; i++) {
-        if (value.charCodeAt(i) > 127) {
-            return true;
-        }
-    }
-    return false;
-}
-
-function renderCategoryIcon(iconName: string, collectionType?: string | null): React.JSX.Element {
-    const key = (iconName || '').trim().toLowerCase();
-
-    if (iconName && hasNonAsciiChar(iconName)) {
-        return <span aria-hidden='true'>{iconName}</span>;
-    }
-
-    if (collectionType === CollectionType.Playlists || key.indexOf('playlist') !== -1) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z' />
-            </svg>
-        );
-    }
-
-    if (key.indexOf('film') !== -1 || key.indexOf('movie') !== -1 || collectionType === CollectionType.Movies) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4h-4z' />
-            </svg>
-        );
-    }
-
-    if (key.indexOf('tv') !== -1 || key.indexOf('show') !== -1 || collectionType === CollectionType.Tvshows) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18v12z' />
-            </svg>
-        );
-    }
-
-    if (key.indexOf('music') !== -1 || key.indexOf('audio') !== -1 || collectionType === CollectionType.Music || collectionType === CollectionType.Musicvideos) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z' />
-            </svg>
-        );
-    }
-
-    if (key.indexOf('code') !== -1 || key.indexOf('terminal') !== -1 || key.indexOf('dev') !== -1) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z' />
-            </svg>
-        );
-    }
-
-    if (key.indexOf('book') !== -1 || key.indexOf('school') !== -1 || key.indexOf('study') !== -1 || key.indexOf('learn') !== -1) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M12 3L1 9l4 2.18v6L12 21l7-3.82v-6l2-1.09V17h2V9L12 3zm6.82 6L12 12.72 5.18 9 12 5.28 18.82 9z' />
-            </svg>
-        );
-    }
-
-    if (key.indexOf('camera') !== -1 || key.indexOf('photo') !== -1 || key.indexOf('vlog') !== -1 || key.indexOf('video') !== -1 || key.indexOf('play') !== -1) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z' />
-            </svg>
-        );
-    }
-
-    if (key.indexOf('game') !== -1 || key.indexOf('sport') !== -1) {
-        return (
-            <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                <path d='M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-3a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z' />
-            </svg>
-        );
-    }
-
-    return (
-        <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-            <path d='M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z' />
-        </svg>
-    );
-}
-
 function getStatusForPath(
     rawPath: string | null | undefined,
     isStatusFeedActive: boolean,
     config: ReturnType<typeof useYouTubeConfig>,
     statusFeed: ReturnType<typeof useStatusFeed>
-): { statusInfo: StatusFeedEntry | null; statusState: 'published' | 'unpublished' | null } {
+): { statusInfo: StatusFeedEntry | null; statusState: VideoStatusState } {
     if (!isStatusFeedActive) {
         return { statusInfo: null, statusState: null };
     }
@@ -330,28 +221,55 @@ function computeTopicStatusStats(
     };
 }
 
-interface VideoCardProps {
+function addItemsToMap(map: Map<string, BaseItemDto>, items: BaseItemDto[]): void {
+    for (const item of items) {
+        if (item.Id) {
+            map.set(item.Id, item);
+        }
+    }
+}
+
+function collectKnownItems(
+    resumeEntries: EnrichedVideoEntry[],
+    sections: SectionRenderItem[]
+): Map<string, BaseItemDto> {
+    const map = new Map<string, BaseItemDto>();
+    for (const entry of resumeEntries) {
+        if (entry.item.Id) {
+            map.set(entry.item.Id, entry.item);
+        }
+    }
+    for (const sec of sections) {
+        if (!sec.data) {
+            continue;
+        }
+        addItemsToMap(map, sec.data.playlists);
+        addItemsToMap(map, sec.data.allVideos);
+        addItemsToMap(map, sec.data.rootVideos);
+    }
+    return map;
+}
+
+interface HomeVideoCardProps {
     entry: EnrichedVideoEntry;
     api: ReturnType<typeof useApi>['api'];
     defaultServerId: string;
     publishedLabel?: string;
     onPlay: (event: React.MouseEvent<HTMLAnchorElement>) => void;
     onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
-    onSelectLibrary: (event: React.MouseEvent<HTMLButtonElement>) => void;
-    compactMeta?: boolean;
+    compact?: boolean;
 }
 
-const VideoCard: FC<VideoCardProps> = ({
+const HomeVideoCard: FC<HomeVideoCardProps> = ({
     entry,
     api,
     defaultServerId,
     publishedLabel,
     onPlay,
     onContextMenu,
-    onSelectLibrary,
-    compactMeta = false
+    compact = false
 }) => {
-    const { item, appearance, topicTitle, statusInfo } = entry;
+    const { item, appearance, statusInfo } = entry;
     const itemId = item.Id || '';
     const serverId = item.ServerId || defaultServerId;
     const detailsUrl = appRouter.getRouteUrl(item, { serverId });
@@ -360,19 +278,16 @@ const VideoCard: FC<VideoCardProps> = ({
     const progress = getWatchProgress(item);
     const is4K = isJellyfinItem4K(item);
     const relativeDate = formatRelativeDate(item.DateCreated || item.PremiereDate);
-    const channelOrTopic = statusInfo?.channel
-        || (topicTitle ? `${appearance.label} \u00b7 ${topicTitle}` : '')
-        || (item.SeriesName ? `${item.SeriesName} \u00b7 ${appearance.label}` : appearance.label);
-    const subtitle = relativeDate ? `${channelOrTopic} \u00b7 ${relativeDate}` : channelOrTopic;
+    const subtitle = relativeDate ? `${appearance.label} \u00b7 ${relativeDate}` : appearance.label;
     const statusTooltip = statusInfo ? formatStatusTooltip(statusInfo, publishedLabel) : '';
 
     return (
-        <article className={classNames('yt-card', { 'yt-card--strip': compactMeta })}>
+        <article className={classNames('jf-hl-video-card', { 'jf-hl-video-card--strip': compact })}>
             <a
                 href={detailsUrl}
                 data-item-id={itemId}
                 onClick={onPlay}
-                className='yt-card-thumb-link'
+                className='jf-hl-thumb-link'
                 aria-label={item.Name || 'Play video'}
             >
                 {thumbUrl ? (
@@ -381,26 +296,20 @@ const VideoCard: FC<VideoCardProps> = ({
                         alt={item.Name || ''}
                         loading='lazy'
                         decoding='async'
-                        className='yt-card-thumb-img'
+                        className='jf-hl-thumb-img'
                     />
                 ) : (
-                    <div className='yt-card-thumb-placeholder'>
-                        {renderCategoryIcon(appearance.icon, entry.lib.CollectionType)}
+                    <div className='jf-hl-thumb-placeholder' style={getCategoryStyle(appearance)}>
+                        {renderLibraryGlyph(appearance.icon, entry.lib.CollectionType, 28)}
                     </div>
                 )}
 
                 {(is4K || statusInfo) && (
-                    <div className='yt-card-top-badges'>
-                        {is4K && (
-                            <span className='yt-badge-4k'>4K</span>
-                        )}
+                    <div className='jf-hl-top-badges'>
+                        {is4K && <span className='jf-hl-4k-tag'>4K</span>}
                         {statusInfo && (
-                            <span
-                                className='yt-badge-status'
-                                title={statusTooltip}
-                                aria-label={statusTooltip}
-                            >
-                                <svg viewBox='0 0 24 24' width='13' height='13' fill='currentColor' aria-hidden='true'>
+                            <span className='jf-hl-yt-tag' title={statusTooltip} aria-label={statusTooltip}>
+                                <svg viewBox='0 0 24 24' width='12' height='12' fill='currentColor' aria-hidden='true'>
                                     <path d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z' />
                                 </svg>
                             </span>
@@ -408,57 +317,38 @@ const VideoCard: FC<VideoCardProps> = ({
                     </div>
                 )}
 
-                {durationLabel && (
-                    <span className='yt-card-duration'>{durationLabel}</span>
-                )}
+                {durationLabel && <span className='jf-hl-duration'>{durationLabel}</span>}
 
                 {progress.pct > 0 && (
-                    <div className='yt-card-progress'>
-                        <div
-                            className='yt-card-progress-fill'
-                            style={{ width: `${progress.pct}%` }}
-                        />
+                    <div className='jf-hl-progress'>
+                        <div className='jf-hl-progress-fill' style={{ width: `${progress.pct}%` }} />
                     </div>
                 )}
             </a>
 
-            <div className='yt-card-meta'>
-                <button
-                    type='button'
-                    data-chip-id={appearance.id}
-                    onClick={onSelectLibrary}
-                    style={getCategoryStyle(appearance)}
-                    className='yt-card-avatar'
-                    title={appearance.label}
-                    aria-label={appearance.label}
-                >
-                    {renderCategoryIcon(appearance.icon, entry.lib.CollectionType)}
-                </button>
-
-                <div className='yt-card-text'>
+            <div className='jf-hl-video-meta'>
+                <div className='jf-hl-video-text'>
                     <a
                         href={detailsUrl}
                         data-item-id={itemId}
                         onClick={onPlay}
-                        className='yt-card-title'
+                        className='jf-hl-video-title'
                         title={item.Name || undefined}
                     >
                         {item.Name || 'Untitled'}
                     </a>
-                    <div className='yt-card-subtitle' title={subtitle}>
-                        {subtitle}
-                    </div>
+                    <div className='jf-hl-video-sub'>{subtitle}</div>
                 </div>
 
                 <button
                     type='button'
                     data-item-id={itemId}
                     onClick={onContextMenu}
-                    className='yt-card-menu-btn'
+                    className='jf-hl-menu-btn'
                     aria-label='More options'
                     title='More options'
                 >
-                    <svg viewBox='0 0 24 24' width='18' height='18' fill='currentColor' aria-hidden='true'>
+                    <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
                         <path d='M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z' />
                     </svg>
                 </button>
@@ -590,121 +480,79 @@ async function fetchSingleLibrarySection(
     };
 }
 
-function indexSectionVideosByTopic(topics: LeafTopicEntry[]): Map<string, string> {
-    const map = new Map<string, string>();
-    for (const topic of topics) {
-        for (const tv of topic.videos) {
-            if (tv.Id) {
-                map.set(tv.Id, topic.title);
-            }
-        }
-    }
-    return map;
+type ResumeCardProps = React.ComponentProps<typeof HomeVideoCard>;
+
+interface HomeResumeSectionProps {
+    entries: ResumeCardProps['entry'][];
+    title: string;
+    api: ResumeCardProps['api'];
+    defaultServerId: ResumeCardProps['defaultServerId'];
+    publishedLabel?: string;
+    onPlay: ResumeCardProps['onPlay'];
+    onContextMenu: ResumeCardProps['onContextMenu'];
 }
 
-function addItemsToMap(map: Map<string, BaseItemDto>, items: BaseItemDto[]): void {
-    for (const item of items) {
-        if (item.Id) {
-            map.set(item.Id, item);
-        }
-    }
+const RESUME_SECTION_STYLE = {
+    ['--jf-hl-color' as string]: '#ff4e45',
+    ['--jf-hl-rgb' as string]: '255, 0, 51',
+    ['--jf-hl-strong' as string]: '#ff6b63'
+};
+
+function shouldShowResumeSection(entryCount: number, statusFilter: StatusFilterValue): boolean {
+    return entryCount > 0 && statusFilter === 'all';
 }
 
-interface SectionRenderItem {
-    entry: VisibleLibraryEntry;
-    data?: LibrarySectionData;
-}
-
-function buildRecentMergedEntries(
-    sections: SectionRenderItem[],
-    enrichFn: (item: BaseItemDto, libEntry: VisibleLibraryEntry, topicTitle?: string) => EnrichedVideoEntry
-): EnrichedVideoEntry[] {
-    const merged: EnrichedVideoEntry[] = [];
-    const seen = new Set<string>();
-
-    for (const sec of sections) {
-        if (sec.entry.isPlaylists || !sec.data) {
-            continue;
-        }
-        const topicByVideoId = indexSectionVideosByTopic(sec.data.topics);
-        for (const video of sec.data.allVideos) {
-            const nid = normalizeId(video.Id);
-            if (!nid || seen.has(nid)) {
-                continue;
-            }
-            seen.add(nid);
-            merged.push(
-                enrichFn(video, sec.entry, video.Id ? topicByVideoId.get(video.Id) : undefined)
-            );
-        }
-    }
-
-    merged.sort((a, b) => getDateSortValue(b.item) - getDateSortValue(a.item));
-    return merged;
-}
-
-function collectKnownItems(
-    resumeEntries: EnrichedVideoEntry[],
-    sections: SectionRenderItem[]
-): Map<string, BaseItemDto> {
-    const map = new Map<string, BaseItemDto>();
-    for (const entry of resumeEntries) {
-        if (entry.item.Id) {
-            map.set(entry.item.Id, entry.item);
-        }
-    }
-    for (const sec of sections) {
-        if (!sec.data) {
-            continue;
-        }
-        addItemsToMap(map, sec.data.playlists);
-        addItemsToMap(map, sec.data.allVideos);
-        addItemsToMap(map, sec.data.rootVideos);
-    }
-    return map;
-}
+const HomeResumeSection: FC<HomeResumeSectionProps> = ({
+    entries,
+    title,
+    api,
+    defaultServerId,
+    publishedLabel,
+    onPlay,
+    onContextMenu
+}) => (
+    <section
+        className='jf-hl-section'
+        style={RESUME_SECTION_STYLE}
+    >
+        <div className='jf-hl-head'>
+            <div className='jf-hl-title-link'>
+                <span className='jf-hl-badge'>
+                    <svg viewBox='0 0 24 24' width='18' height='18' fill='currentColor' aria-hidden='true'>
+                        <path d='M8 5v14l11-7z' />
+                    </svg>
+                </span>
+                <h2 className='jf-hl-title'>{title}</h2>
+            </div>
+        </div>
+        <div className='jf-hl-strip'>
+            {entries.map(entry => (
+                <HomeVideoCard
+                    key={`resume-${entry.item.Id}`}
+                    entry={entry}
+                    api={api}
+                    defaultServerId={defaultServerId}
+                    publishedLabel={publishedLabel}
+                    onPlay={onPlay}
+                    onContextMenu={onContextMenu}
+                    compact
+                />
+            ))}
+        </div>
+    </section>
+);
 
 export const YouTubeHome: FC = () => {
     const { api, user, __legacyApiClient__ } = useApi();
     const config = useYouTubeConfig();
     const statusFeed = useStatusFeed(config);
     const { data: userViewsData, isPending: isViewsPending } = useUserViews({ userId: user?.Id });
-    const rootRef = useRef<HTMLDivElement | null>(null);
-
-    const [ activeChip, setActiveChip ] = useState<string>(() => readInitialChip());
-    const [ activeSubTopic, setActiveSubTopic ] = useState<string>(() => readSessionValue(SESSION_SUBTOPIC_KEY, 'all'));
     const [ statusFilter, setStatusFilter ] = useState<StatusFilterValue>(() => readInitialStatusFilter());
-    const [ gridLimit, setGridLimit ] = useState<number>(PAGE_STEP);
 
     const isVi = isVietnameseLocale();
-    const tTopicsChip = isVi ? 'Tất cả chủ đề' : 'All Topics';
-    const tRecentChip = isVi ? 'Mới thêm' : 'Recently Added';
     const tContinueWatching = globalize.translate('HeaderContinueWatching') || (isVi ? 'Tiếp tục xem' : 'Continue Watching');
     const tPlaylistsTitle = globalize.translate('Playlists') || 'Playlists';
-    const tOpenFolder = isVi ? 'Mở thư mục' : 'Open folder';
     const tViewAll = isVi ? 'Xem tất cả' : 'View all';
-    const tShowMore = globalize.translate('ShowMore') || 'Show more';
-    const tAllSubtopics = isVi ? 'Tất cả' : 'All';
-
-    // Keep sticky chip bar aligned directly below the upstream fixed AppBar without modifying AppLayout.
-    useEffect(() => {
-        const rootEl = rootRef.current;
-        if (!rootEl) {
-            return undefined;
-        }
-
-        const header = document.querySelector<HTMLElement>('.skinHeader:not(.osdHeader), .MuiAppBar-root');
-        const syncHeaderHeight = () => {
-            const height = header ? Math.round(header.getBoundingClientRect().height) : 64;
-            if (height > 0) {
-                rootEl.style.setProperty('--yt-header-height', `${height}px`);
-            }
-        };
-
-        syncHeaderHeight();
-        window.addEventListener('resize', syncHeaderHeight);
-        return () => window.removeEventListener('resize', syncHeaderHeight);
-    }, []);
 
     useEffect(() => {
         const handleRefresh = () => {
@@ -797,10 +645,9 @@ export const YouTubeHome: FC = () => {
         refetchOnWindowFocus: false
     });
 
-    const librarySections = useMemo(() => {
+    const librarySections = useMemo<SectionRenderItem[]>(() => {
         return visibleLibraries.map((entry, idx) => ({
             entry,
-            query: sectionQueries[idx],
             data: sectionQueries[idx]?.data
         }));
     }, [ visibleLibraries, sectionQueries ]);
@@ -809,25 +656,6 @@ export const YouTubeHome: FC = () => {
         () => librarySections.find(sec => sec.entry.isPlaylists),
         [ librarySections ]
     );
-    const hasPlaylists = (playlistSection?.data?.playlists.length || 0) > 0;
-
-    const chipLibraries = useMemo(() => {
-        return visibleLibraries.filter(entry => !entry.isPlaylists || hasPlaylists);
-    }, [ visibleLibraries, hasPlaylists ]);
-
-    const selectedSection = useMemo(() => {
-        if (activeChip === CHIP_TOPICS || activeChip === CHIP_RECENT) {
-            return undefined;
-        }
-        return librarySections.find(sec => sec.entry.appearance.id === activeChip);
-    }, [ activeChip, librarySections ]);
-
-    useEffect(() => {
-        if (!isViewsPending && activeChip !== CHIP_TOPICS && activeChip !== CHIP_RECENT && visibleLibraries.length > 0 && !selectedSection) {
-            setActiveChip(CHIP_TOPICS);
-            writeSessionValue(SESSION_CHIP_KEY, CHIP_TOPICS);
-        }
-    }, [ activeChip, isViewsPending, selectedSection, visibleLibraries.length ]);
 
     const defaultServerId = __legacyApiClient__?.serverId() || '';
     const statusFeedUrl = (config.statusFeed?.url || '').trim();
@@ -835,15 +663,13 @@ export const YouTubeHome: FC = () => {
 
     const buildEnrichedEntry = useCallback((
         item: BaseItemDto,
-        libEntry: VisibleLibraryEntry,
-        topicTitle?: string
+        libEntry: VisibleLibraryEntry
     ): EnrichedVideoEntry => {
         const st = getStatusForPath(item.Path, isStatusFeedActive, config, statusFeed);
         return {
             item,
             lib: libEntry.lib,
             appearance: libEntry.appearance,
-            topicTitle,
             statusInfo: st.statusInfo,
             statusState: st.statusState
         };
@@ -881,61 +707,37 @@ export const YouTubeHome: FC = () => {
         return result;
     }, [ buildEnrichedEntry, fallbackLibEntry, hiddenSet, libByIdMap, resumeQuery.data ]);
 
-    const recentMergedEntries = useMemo<EnrichedVideoEntry[]>(
-        () => buildRecentMergedEntries(librarySections, buildEnrichedEntry),
-        [ buildEnrichedEntry, librarySections ]
-    );
-
     const statusCounts = useMemo(() => {
-        const sourceVideos = selectedSection && !selectedSection.entry.isPlaylists && selectedSection.data ?
-            selectedSection.data.allVideos.map(v => buildEnrichedEntry(v, selectedSection.entry)) :
-            recentMergedEntries;
-
+        let all = 0;
         let published = 0;
         let unpublished = 0;
-        for (const entry of sourceVideos) {
-            if (entry.statusState === 'published') {
-                published++;
-            } else if (entry.statusState === 'unpublished') {
-                unpublished++;
+
+        for (const sec of librarySections) {
+            if (sec.entry.isPlaylists || !sec.data) {
+                continue;
+            }
+            for (const video of sec.data.allVideos) {
+                const st = getStatusForPath(video.Path, isStatusFeedActive, config, statusFeed);
+                all++;
+                if (st.statusState === 'published') {
+                    published++;
+                } else if (st.statusState === 'unpublished') {
+                    unpublished++;
+                }
             }
         }
 
-        return {
-            all: sourceVideos.length,
-            published,
-            unpublished
-        };
-    }, [ buildEnrichedEntry, recentMergedEntries, selectedSection ]);
+        return { all, published, unpublished };
+    }, [ config, isStatusFeedActive, librarySections, statusFeed ]);
 
     const allKnownItemsById = useMemo(
         () => collectKnownItems(resumeEntries, librarySections),
         [ librarySections, resumeEntries ]
     );
 
-    const handleChipClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
-        const nextChip = event.currentTarget.dataset.chipId || CHIP_TOPICS;
-        setActiveChip(nextChip);
-        setActiveSubTopic('all');
-        setGridLimit(PAGE_STEP);
-        writeSessionValue(SESSION_CHIP_KEY, nextChip);
-        writeSessionValue(SESSION_SUBTOPIC_KEY, 'all');
-    }, []);
-
-    const handleSubTopicClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
-        const nextSub = event.currentTarget.dataset.subtopicId || 'all';
-        setActiveSubTopic(nextSub);
-        setGridLimit(PAGE_STEP);
-        writeSessionValue(SESSION_SUBTOPIC_KEY, nextSub);
-    }, []);
-
     const handleStatusFilterChange = useCallback((nextFilter: StatusFilterValue) => {
         setStatusFilter(nextFilter);
-        writeSessionValue(SESSION_STATUS_KEY, nextFilter);
-    }, []);
-
-    const handleShowMore = useCallback(() => {
-        setGridLimit(prev => prev + PAGE_STEP);
+        writeStatusFilter(nextFilter);
     }, []);
 
     const handleCardPlayClick = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -989,7 +791,7 @@ export const YouTubeHome: FC = () => {
         });
     }, [ allKnownItemsById, user ]);
 
-    const matchesStatus = useCallback((state: 'published' | 'unpublished' | null) => {
+    const matchesStatus = useCallback((state: VideoStatusState) => {
         if (!isStatusFeedActive || statusFilter === 'all') {
             return true;
         }
@@ -1009,77 +811,19 @@ export const YouTubeHome: FC = () => {
         href: string,
         countText: string
     ) => (
-        <div className='yt-section-head'>
-            <a href={href} className='yt-section-title-link'>
-                <span className='yt-section-badge' style={getCategoryStyle(appearance)}>
-                    {renderCategoryIcon(appearance.icon, collectionType)}
+        <div className='jf-hl-head'>
+            <a href={href} className='jf-hl-title-link'>
+                <span className='jf-hl-badge'>
+                    {renderLibraryGlyph(appearance.icon, collectionType, 18)}
                 </span>
-                <h2 className='yt-section-title'>{label}</h2>
-                {countText && <span className='yt-section-count'>{countText}</span>}
-                <span className='yt-section-chevron' aria-hidden='true'>&rarr;</span>
+                <h2 className='jf-hl-title'>{label}</h2>
+                {countText && <span className='jf-hl-count'>{countText}</span>}
+                <span className='jf-hl-chevron' aria-hidden='true'>&rarr;</span>
             </a>
         </div>
     );
 
-    const renderPlaylistCards = (playlists: BaseItemDto[], libEntry: VisibleLibraryEntry) => (
-        <div className='yt-playlist-grid'>
-            {playlists.map(playlist => {
-                const plId = playlist.Id || '';
-                const serverId = playlist.ServerId || defaultServerId;
-                const url = appRouter.getRouteUrl(playlist, { serverId });
-                const thumbUrl = getCardThumbnailUrl(api, playlist);
-                const count = playlist.RecursiveItemCount ?? playlist.ChildCount ?? 0;
-
-                return (
-                    <article key={plId} className='yt-playlist-card'>
-                        <a href={url} className='yt-playlist-thumb-link'>
-                            {thumbUrl ? (
-                                <img
-                                    src={thumbUrl}
-                                    alt={playlist.Name || ''}
-                                    loading='lazy'
-                                    decoding='async'
-                                    className='yt-card-thumb-img'
-                                />
-                            ) : (
-                                <div className='yt-card-thumb-placeholder'>
-                                    {renderCategoryIcon('playlist', CollectionType.Playlists)}
-                                </div>
-                            )}
-                            <div className='yt-playlist-overlay-pill'>
-                                {renderCategoryIcon('playlist', CollectionType.Playlists)}
-                                <span>{count > 0 ? `${count} video` : tPlaylistsTitle}</span>
-                            </div>
-                        </a>
-
-                        <div className='yt-playlist-meta'>
-                            <a href={url} className='yt-card-title' title={playlist.Name || undefined}>
-                                {playlist.Name || 'Playlist'}
-                            </a>
-                            <button
-                                type='button'
-                                data-item-id={plId}
-                                onClick={handleCardMenuClick}
-                                className='yt-card-menu-btn'
-                                aria-label='More options'
-                                title='More options'
-                            >
-                                <svg viewBox='0 0 24 24' width='18' height='18' fill='currentColor' aria-hidden='true'>
-                                    <path d='M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z' />
-                                </svg>
-                            </button>
-                        </div>
-                        <div className='yt-playlist-lib-hint'>{libEntry.appearance.label}</div>
-                    </article>
-                );
-            })}
-        </div>
-    );
-
-    const renderTopicCardsGrid = (
-        topics: LeafTopicEntry[],
-        libEntry: VisibleLibraryEntry
-    ) => {
+    const renderTopicCardsGrid = (topics: LeafTopicEntry[], libEntry: VisibleLibraryEntry) => {
         const filteredTopics = topics.filter(topic => {
             if (!isStatusFeedActive || statusFilter === 'all') {
                 return true;
@@ -1093,7 +837,7 @@ export const YouTubeHome: FC = () => {
         }
 
         return (
-            <div className='yt-topics-grid' style={getCategoryStyle(libEntry.appearance)}>
+            <div className='jf-hl-folders'>
                 {filteredTopics.map(topic => {
                     const stats = computeTopicStatusStats(topic, isStatusFeedActive, config, statusFeed);
                     const topicUrl = `#/list?parentId=${topic.id}&serverId=${topic.folder.ServerId || defaultServerId}`;
@@ -1105,19 +849,19 @@ export const YouTubeHome: FC = () => {
                     }
 
                     return (
-                        <a key={topic.id} href={topicUrl} className='yt-topic-card'>
-                            <div className='yt-topic-card-meta'>
-                                <span className='yt-topic-eyebrow'>{topic.eyebrow}</span>
-                                <span className='yt-topic-title'>{topic.title}</span>
-                                <div className='yt-topic-sub-row'>
-                                    <span className='yt-topic-count'>{countLabel}</span>
+                        <a key={topic.id} href={topicUrl} className='jf-hl-folder-card'>
+                            <div className='jf-hl-folder-meta'>
+                                <span className='jf-hl-eyebrow'>{topic.eyebrow}</span>
+                                <span className='jf-hl-folder-name'>{topic.title}</span>
+                                <div className='jf-hl-sub-row'>
+                                    <span className='jf-hl-sub'>{countLabel}</span>
                                     {isStatusFeedActive && stats.pub > 0 && statusFilter === 'all' && (
-                                        <span className='yt-topic-yt-pill'>{stats.pub} YT</span>
+                                        <span className='jf-hl-topic-yt-pill'>{stats.pub} YT</span>
                                     )}
                                 </div>
                             </div>
-                            <span className='yt-topic-icon'>
-                                {renderCategoryIcon(libEntry.appearance.icon, libEntry.lib.CollectionType)}
+                            <span className='jf-hl-folder-icon'>
+                                {renderLibraryGlyph(libEntry.appearance.icon, libEntry.lib.CollectionType, 18)}
                             </span>
                         </a>
                     );
@@ -1126,7 +870,7 @@ export const YouTubeHome: FC = () => {
         );
     };
 
-    const renderLibraryOverviewSection = (sec: SectionRenderItem): React.JSX.Element | null => {
+    const renderLibrarySection = (sec: SectionRenderItem): React.JSX.Element | null => {
         if (sec.entry.isPlaylists || !sec.data) {
             return null;
         }
@@ -1145,7 +889,11 @@ export const YouTubeHome: FC = () => {
             }
 
             return (
-                <section key={`section-${entry.appearance.id}`} className='yt-section'>
+                <section
+                    key={`section-${entry.appearance.id}`}
+                    className='jf-hl-section'
+                    style={getCategoryStyle(entry.appearance)}
+                >
                     {renderSectionHeader(
                         entry.appearance.label,
                         entry.appearance,
@@ -1155,9 +903,9 @@ export const YouTubeHome: FC = () => {
                     )}
                     {topicGrid}
                     {rootVideos.length > 0 && (
-                        <div className='yt-video-grid yt-video-grid--sub'>
+                        <div className='jf-hl-videos'>
                             {rootVideos.map(ev => (
-                                <VideoCard
+                                <HomeVideoCard
                                     key={ev.item.Id || ''}
                                     entry={ev}
                                     api={api}
@@ -1165,7 +913,6 @@ export const YouTubeHome: FC = () => {
                                     publishedLabel={config.statusFeed?.publishedLabel}
                                     onPlay={handleCardPlayClick}
                                     onContextMenu={handleCardMenuClick}
-                                    onSelectLibrary={handleChipClick}
                                 />
                             ))}
                         </div>
@@ -1187,7 +934,11 @@ export const YouTubeHome: FC = () => {
         const countText = statusFilter === 'all' ? `${data.totalCount} video` : `${filteredVideos.length} video`;
 
         return (
-            <section key={`section-${entry.appearance.id}`} className='yt-section'>
+            <section
+                key={`section-${entry.appearance.id}`}
+                className='jf-hl-section'
+                style={getCategoryStyle(entry.appearance)}
+            >
                 {renderSectionHeader(
                     entry.appearance.label,
                     entry.appearance,
@@ -1195,9 +946,9 @@ export const YouTubeHome: FC = () => {
                     libRoute,
                     countText
                 )}
-                <div className={isStrip ? 'yt-video-strip' : 'yt-video-grid'}>
+                <div className={isStrip ? 'jf-hl-strip' : 'jf-hl-videos'}>
                     {shown.map(ev => (
-                        <VideoCard
+                        <HomeVideoCard
                             key={ev.item.Id || ''}
                             entry={ev}
                             api={api}
@@ -1205,13 +956,12 @@ export const YouTubeHome: FC = () => {
                             publishedLabel={config.statusFeed?.publishedLabel}
                             onPlay={handleCardPlayClick}
                             onContextMenu={handleCardMenuClick}
-                            onSelectLibrary={handleChipClick}
-                            compactMeta={isStrip}
+                            compact={isStrip}
                         />
                     ))}
                     {isStrip && filteredVideos.length > STRIP_DISPLAY_LIMIT && (
-                        <a href={libRoute} className='yt-more-strip-card'>
-                            <span>{tViewAll} ({filteredVideos.length})</span>
+                        <a href={libRoute} className='jf-hl-more-card'>
+                            <span>{tViewAll} {filteredVideos.length} video</span>
                             <span aria-hidden='true'>&rarr;</span>
                         </a>
                     )}
@@ -1220,326 +970,115 @@ export const YouTubeHome: FC = () => {
         );
     };
 
-    const renderTopicsOverview = () => {
-        const sectionsOut: React.JSX.Element[] = [];
-
-        if (resumeEntries.length > 0 && statusFilter === 'all') {
-            sectionsOut.push(
-                <section key='resume-section' className='yt-section'>
-                    <div className='yt-section-head'>
-                        <div className='yt-section-title-static'>
-                            <span className='yt-section-badge yt-section-badge--resume'>
-                                <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                                    <path d='M8 5v14l11-7z' />
-                                </svg>
-                            </span>
-                            <h2 className='yt-section-title'>{tContinueWatching}</h2>
-                        </div>
-                    </div>
-                    <div className='yt-video-strip'>
-                        {resumeEntries.map(entry => (
-                            <VideoCard
-                                key={`resume-${entry.item.Id}`}
-                                entry={entry}
-                                api={api}
-                                defaultServerId={defaultServerId}
-                                publishedLabel={config.statusFeed?.publishedLabel}
-                                onPlay={handleCardPlayClick}
-                                onContextMenu={handleCardMenuClick}
-                                onSelectLibrary={handleChipClick}
-                                compactMeta
-                            />
-                        ))}
-                    </div>
-                </section>
-            );
-        }
-
-        if (playlistSection?.data && playlistSection.data.playlists.length > 0 && statusFilter === 'all') {
-            const plLib = playlistSection.entry;
-            const playlists = playlistSection.data.playlists;
-            const plUrl = `#/list?parentId=${plLib.lib.Id}&serverId=${plLib.lib.ServerId || defaultServerId}`;
-
-            sectionsOut.push(
-                <section key={`section-${plLib.appearance.id}`} className='yt-section'>
-                    {renderSectionHeader(
-                        tPlaylistsTitle,
-                        plLib.appearance,
-                        CollectionType.Playlists,
-                        plUrl,
-                        `${playlists.length}`
-                    )}
-                    {renderPlaylistCards(playlists, plLib)}
-                </section>
-            );
-        }
-
-        for (const sec of librarySections) {
-            const el = renderLibraryOverviewSection(sec);
-            if (el) {
-                sectionsOut.push(el);
-            }
-        }
-
-        if (sectionsOut.length === 0) {
-            return (
-                <div className='yt-feed-empty'>
-                    <div className='yt-feed-empty-title'>
-                        {isVi ? 'Không có mục nào phù hợp' : 'No matching items found'}
-                    </div>
-                </div>
-            );
-        }
-
-        return <div className='yt-sections-stack'>{sectionsOut}</div>;
-    };
-
-    const renderSingleLibraryView = () => {
-        if (!selectedSection) {
+    const renderPlaylistsSection = (): React.JSX.Element | null => {
+        if (!playlistSection?.data || playlistSection.data.playlists.length === 0 || statusFilter !== 'all') {
             return null;
         }
-        const { entry, data } = selectedSection;
-        const libRoute = `#${appRouter.getRouteUrl(entry.lib, { context: entry.lib.CollectionType }).replace(/^#/, '')}`;
-
-        if (!data) {
-            return (
-                <div className='yt-video-grid'>
-                    {SKELETON_IDS.map(skId => (
-                        <div key={skId} className='yt-skeleton-card' aria-hidden='true'>
-                            <div className='yt-skeleton-thumb' />
-                        </div>
-                    ))}
-                </div>
-            );
-        }
-
-        if (entry.isPlaylists) {
-            const plUrl = `#/list?parentId=${entry.lib.Id}&serverId=${entry.lib.ServerId || defaultServerId}`;
-            return (
-                <section className='yt-section'>
-                    {renderSectionHeader(tPlaylistsTitle, entry.appearance, CollectionType.Playlists, plUrl, `${data.playlists.length}`)}
-                    {data.playlists.length > 0 ?
-                        renderPlaylistCards(data.playlists, entry) :
-                        (
-                            <div className='yt-feed-empty'>
-                                <div className='yt-feed-empty-title'>
-                                    {isVi ? 'Chưa có playlist nào' : 'No playlists yet'}
-                                </div>
-                            </div>
-                        )}
-                </section>
-            );
-        }
-
-        const activeTopicObj = activeSubTopic !== 'all' ?
-            data.topics.find(t => t.id === activeSubTopic) :
-            undefined;
-
-        const baseVideos = activeTopicObj ? activeTopicObj.videos : data.allVideos;
-        const filteredVideos = baseVideos
-            .map(v => buildEnrichedEntry(v, entry, activeTopicObj?.title))
-            .filter(ev => matchesStatus(ev.statusState));
-        const pagedVideos = filteredVideos.slice(0, gridLimit);
-
-        const activeTopicUrl = activeTopicObj ?
-            `#/list?parentId=${activeTopicObj.id}&serverId=${activeTopicObj.folder.ServerId || defaultServerId}` :
-            libRoute;
+        const plLib = playlistSection.entry;
+        const playlists = playlistSection.data.playlists;
+        const plUrl = `#/list?parentId=${plLib.lib.Id}&serverId=${plLib.lib.ServerId || defaultServerId}`;
 
         return (
-            <div className='yt-sections-stack'>
-                {data.topics.length > 0 && (
-                    <div className='yt-subtopic-shelf' style={getCategoryStyle(entry.appearance)}>
-                        <div className='yt-subtopic-shelf-head'>
-                            <span className='yt-subtopic-shelf-title'>{entry.appearance.label}</span>
-                            <a href={activeTopicUrl} className='yt-subtopic-open-link'>
-                                <span>{tOpenFolder}</span>
-                                <span aria-hidden='true'>&rarr;</span>
-                            </a>
-                        </div>
-                        <div className='yt-subtopic-pills'>
-                            <button
-                                type='button'
-                                data-subtopic-id='all'
-                                onClick={handleSubTopicClick}
-                                className={classNames('yt-subtopic-pill', { 'is-active': !activeTopicObj })}
-                            >
-                                {tAllSubtopics} ({data.allVideos.length})
-                            </button>
-                            {data.topics.map(topic => {
-                                const label = topic.eyebrow !== entry.appearance.label.toUpperCase() ?
-                                    `${topic.eyebrow} \u00b7 ${topic.title}` :
-                                    topic.title;
-                                const isActive = activeTopicObj?.id === topic.id;
-                                return (
-                                    <button
-                                        key={topic.id}
-                                        type='button'
-                                        data-subtopic-id={topic.id}
-                                        onClick={handleSubTopicClick}
-                                        className={classNames('yt-subtopic-pill', { 'is-active': isActive })}
-                                    >
-                                        <span>{label}</span>
-                                        <span className='yt-subtopic-pill-count'>{topic.count}</span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
+            <section
+                key={`section-${plLib.appearance.id}`}
+                className='jf-hl-section'
+                style={getCategoryStyle(plLib.appearance)}
+            >
+                {renderSectionHeader(
+                    tPlaylistsTitle,
+                    plLib.appearance,
+                    CollectionType.Playlists,
+                    plUrl,
+                    `${playlists.length}`
                 )}
+                <div className='jf-hl-playlists'>
+                    {playlists.map(playlist => {
+                        const plId = playlist.Id || '';
+                        const serverId = playlist.ServerId || defaultServerId;
+                        const url = appRouter.getRouteUrl(playlist, { serverId });
+                        const thumbUrl = getCardThumbnailUrl(api, playlist);
+                        const count = playlist.RecursiveItemCount ?? playlist.ChildCount ?? 0;
 
-                {!activeTopicObj && data.topics.length > 0 && renderTopicCardsGrid(data.topics, entry)}
-
-                {pagedVideos.length > 0 ? (
-                    <>
-                        <div className='yt-video-grid'>
-                            {pagedVideos.map(ev => (
-                                <VideoCard
-                                    key={ev.item.Id || ''}
-                                    entry={ev}
-                                    api={api}
-                                    defaultServerId={defaultServerId}
-                                    publishedLabel={config.statusFeed?.publishedLabel}
-                                    onPlay={handleCardPlayClick}
-                                    onContextMenu={handleCardMenuClick}
-                                    onSelectLibrary={handleChipClick}
-                                />
-                            ))}
-                        </div>
-                        {filteredVideos.length > pagedVideos.length && (
-                            <div className='yt-show-more-wrap'>
-                                <button type='button' onClick={handleShowMore} className='yt-show-more-btn'>
-                                    {tShowMore}
-                                </button>
-                            </div>
-                        )}
-                    </>
-                ) : (
-                    <div className='yt-feed-empty'>
-                        <div className='yt-feed-empty-title'>
-                            {isVi ? 'Không có video nào phù hợp' : 'No matching videos'}
-                        </div>
-                    </div>
-                )}
-            </div>
-        );
-    };
-
-    const renderRecentFeedView = () => {
-        const filtered = recentMergedEntries.filter(ev => matchesStatus(ev.statusState));
-        const paged = filtered.slice(0, gridLimit);
-
-        if (paged.length === 0) {
-            return (
-                <div className='yt-feed-empty'>
-                    <div className='yt-feed-empty-title'>
-                        {isVi ? 'Không có video nào phù hợp' : 'No matching videos'}
-                    </div>
-                </div>
-            );
-        }
-
-        return (
-            <>
-                <div className='yt-video-grid'>
-                    {paged.map(ev => (
-                        <VideoCard
-                            key={ev.item.Id || ''}
-                            entry={ev}
-                            api={api}
-                            defaultServerId={defaultServerId}
-                            publishedLabel={config.statusFeed?.publishedLabel}
-                            onPlay={handleCardPlayClick}
-                            onContextMenu={handleCardMenuClick}
-                            onSelectLibrary={handleChipClick}
-                        />
-                    ))}
-                </div>
-                {filtered.length > paged.length && (
-                    <div className='yt-show-more-wrap'>
-                        <button type='button' onClick={handleShowMore} className='yt-show-more-btn'>
-                            {tShowMore}
-                        </button>
-                    </div>
-                )}
-            </>
-        );
-    };
-
-    let mainContent: React.JSX.Element | null;
-    if (isInitialLoading) {
-        mainContent = (
-            <div className='yt-video-grid'>
-                {SKELETON_IDS.map(skId => (
-                    <div key={skId} className='yt-skeleton-card' aria-hidden='true'>
-                        <div className='yt-skeleton-thumb' />
-                        <div className='yt-skeleton-meta'>
-                            <div className='yt-skeleton-avatar' />
-                            <div className='yt-skeleton-lines'>
-                                <div className='yt-skeleton-line' />
-                                <div className='yt-skeleton-line yt-skeleton-line--short' />
-                            </div>
-                        </div>
-                    </div>
-                ))}
-            </div>
-        );
-    } else if (activeChip === CHIP_RECENT) {
-        mainContent = renderRecentFeedView();
-    } else if (selectedSection) {
-        mainContent = renderSingleLibraryView();
-    } else {
-        mainContent = renderTopicsOverview();
-    }
-
-    return (
-        <div ref={rootRef} className='jf-yt-home-root'>
-            <div className='yt-chip-bar'>
-                <div className='yt-chip-scroll' role='tablist' aria-label='Topics and Libraries'>
-                    <button
-                        type='button'
-                        role='tab'
-                        aria-selected={activeChip === CHIP_TOPICS}
-                        data-chip-id={CHIP_TOPICS}
-                        onClick={handleChipClick}
-                        className={classNames('yt-chip', { 'is-active': activeChip === CHIP_TOPICS })}
-                    >
-                        {tTopicsChip}
-                    </button>
-
-                    {chipLibraries.map(entry => {
-                        const isActive = activeChip === entry.appearance.id;
                         return (
-                            <button
-                                key={entry.lib.Id || entry.appearance.id}
-                                type='button'
-                                role='tab'
-                                aria-selected={isActive}
-                                data-chip-id={entry.appearance.id}
-                                onClick={handleChipClick}
-                                style={getCategoryStyle(entry.appearance)}
-                                className={classNames('yt-chip', 'yt-chip--library', { 'is-active': isActive })}
-                            >
-                                <span className='yt-chip-icon'>
-                                    {renderCategoryIcon(entry.appearance.icon, entry.lib.CollectionType)}
-                                </span>
-                                <span>{entry.isPlaylists ? tPlaylistsTitle : entry.appearance.label}</span>
-                            </button>
+                            <article key={plId} className='jf-hl-playlist-card'>
+                                <a href={url} className='jf-hl-thumb-link'>
+                                    {thumbUrl ? (
+                                        <img
+                                            src={thumbUrl}
+                                            alt={playlist.Name || ''}
+                                            loading='lazy'
+                                            decoding='async'
+                                            className='jf-hl-thumb-img'
+                                        />
+                                    ) : (
+                                        <div className='jf-hl-thumb-placeholder'>
+                                            {renderLibraryGlyph('playlist', CollectionType.Playlists, 28)}
+                                        </div>
+                                    )}
+                                    <span className='jf-hl-duration'>
+                                        {count > 0 ? `${count} video` : tPlaylistsTitle}
+                                    </span>
+                                </a>
+
+                                <div className='jf-hl-video-meta'>
+                                    <a href={url} className='jf-hl-video-title' title={playlist.Name || undefined}>
+                                        {playlist.Name || 'Playlist'}
+                                    </a>
+                                    <button
+                                        type='button'
+                                        data-item-id={plId}
+                                        onClick={handleCardMenuClick}
+                                        className='jf-hl-menu-btn'
+                                        aria-label='More options'
+                                        title='More options'
+                                    >
+                                        <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
+                                            <path d='M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z' />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </article>
                         );
                     })}
-
-                    <button
-                        type='button'
-                        role='tab'
-                        aria-selected={activeChip === CHIP_RECENT}
-                        data-chip-id={CHIP_RECENT}
-                        onClick={handleChipClick}
-                        className={classNames('yt-chip', { 'is-active': activeChip === CHIP_RECENT })}
-                    >
-                        {tRecentChip}
-                    </button>
                 </div>
+            </section>
+        );
+    };
 
-                {showStatusBar && (
+    if (isInitialLoading) {
+        return (
+            <div className='jf-hl-root'>
+                <div className='jf-hl-folders'>
+                    {SKELETON_IDS.map(skId => (
+                        <div key={skId} className='jf-hl-skeleton-card' aria-hidden='true' />
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    const resumeSectionEl = shouldShowResumeSection(resumeEntries.length, statusFilter) ? (
+        <HomeResumeSection
+            key='resume-section'
+            entries={resumeEntries}
+            title={tContinueWatching}
+            api={api}
+            defaultServerId={defaultServerId}
+            publishedLabel={config.statusFeed?.publishedLabel}
+            onPlay={handleCardPlayClick}
+            onContextMenu={handleCardMenuClick}
+        />
+    ) : null;
+    const playlistsEl = renderPlaylistsSection();
+    const librarySectionEls = librarySections.map(sec => renderLibrarySection(sec));
+    const sectionsOut = [ resumeSectionEl, playlistsEl, ...librarySectionEls ].filter(
+        (el): el is React.JSX.Element => Boolean(el)
+    );
+
+    return (
+        <div className='jf-hl-root'>
+            {showStatusBar && (
+                <div className='jf-hl-top-filter'>
                     <StatusFilterBar
                         value={statusFilter}
                         onChange={handleStatusFilterChange}
@@ -1548,14 +1087,15 @@ export const YouTubeHome: FC = () => {
                         publishedLabel={config.statusFeed?.publishedLabel || 'Published'}
                         feedLabel={config.statusFeed?.label}
                         compact
-                        className='yt-chip-bar-status'
                     />
-                )}
-            </div>
+                </div>
+            )}
 
-            <div className='yt-feed-body'>
-                {mainContent}
-            </div>
+            {sectionsOut.length > 0 ? sectionsOut : (
+                <div className='jf-hl-empty'>
+                    {isVi ? 'Không có mục nào phù hợp' : 'No matching items found'}
+                </div>
+            )}
         </div>
     );
 };
