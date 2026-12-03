@@ -1,4 +1,5 @@
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
+import classNames from 'classnames';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -8,6 +9,7 @@ import layoutManager from '../../../components/layoutManager';
 import Page from '../../../components/Page';
 import { EventType } from 'constants/eventType';
 import Events from 'utils/events';
+import YouTubeHome from 'youtube/components/YouTubeHome';
 
 import '../../../elements/emby-tabs/emby-tabs';
 import '../../../elements/emby-button/emby-button';
@@ -22,9 +24,16 @@ type ControllerProps = {
     onResume: (
         options: OnResumeOptions
     ) => void;
-    refreshed: boolean;
+    refreshed?: boolean;
     onPause: () => void;
     destroy: () => void;
+};
+
+const HOME_TAB_CONTROLLER: ControllerProps = {
+    onResume: () => { /* Rendered via React YouTubeHome */ },
+    refreshed: true,
+    onPause: () => { /* Rendered via React YouTubeHome */ },
+    destroy: () => { /* Rendered via React YouTubeHome */ }
 };
 
 const Home = () => {
@@ -39,9 +48,9 @@ const Home = () => {
     const documentRef = useRef<Document>(document);
     const element = useRef<HTMLDivElement>(null);
 
-    const setTitle = async () => {
+    const setTitle = useCallback(async () => {
         (await libraryMenu).setTitle(null);
-    };
+    }, [ libraryMenu ]);
 
     const getTabs = () => {
         return [{
@@ -60,18 +69,12 @@ const Home = () => {
             throw new Error('index cannot be null');
         }
 
-        let depends = '';
-
-        switch (index) {
-            case 0:
-                depends = 'hometab';
-                break;
-
-            case 1:
-                depends = 'favorites';
+        if (index === 0) {
+            tabControllers[0] = HOME_TAB_CONTROLLER;
+            return Promise.resolve(HOME_TAB_CONTROLLER);
         }
 
-        return import(/* webpackChunkName: "[request]" */ `../../../apps/legacy/controllers/${depends}`).then(({ default: ControllerFactory }) => {
+        return import(/* webpackChunkName: "[request]" */ '../../../apps/legacy/controllers/favorites').then(({ default: ControllerFactory }) => {
             let controller = tabControllers[index];
 
             if (!controller) {
@@ -127,15 +130,15 @@ const Home = () => {
         } else if (currentTabController?.onResume) {
             currentTabController.onResume({});
         }
-        (documentRef.current.querySelector('.skinHeader') as HTMLDivElement).classList.add('noHomeButtonHeader');
-    }, [ initialTabIndex, mainTabsManager ]);
+        (documentRef.current.querySelector('.skinHeader') as HTMLDivElement | null)?.classList.add('noHomeButtonHeader');
+    }, [ initialTabIndex, mainTabsManager, setTitle ]);
 
     const onPause = useCallback(() => {
         const currentTabController = tabController.current;
         if (currentTabController?.onPause) {
             currentTabController.onPause();
         }
-        (documentRef.current.querySelector('.skinHeader') as HTMLDivElement).classList.remove('noHomeButtonHeader');
+        (documentRef.current.querySelector('.skinHeader') as HTMLDivElement | null)?.classList.remove('noHomeButtonHeader');
     }, []);
 
     const renderHome = useCallback(() => {
@@ -174,10 +177,18 @@ const Home = () => {
                     BaseItemKind.Book
                 ]}
             >
-                <div className='tabContent pageTabContent' id='homeTab' data-index='0'>
-                    <div className='sections'></div>
+                <div
+                    className={classNames('tabContent pageTabContent', { 'is-active': initialTabIndex === 0 })}
+                    id='homeTab'
+                    data-index='0'
+                >
+                    <YouTubeHome />
                 </div>
-                <div className='tabContent pageTabContent' id='favoritesTab' data-index='1'>
+                <div
+                    className={classNames('tabContent pageTabContent', { 'is-active': initialTabIndex === 1 })}
+                    id='favoritesTab'
+                    data-index='1'
+                >
                     <div className='sections'></div>
                 </div>
             </Page>

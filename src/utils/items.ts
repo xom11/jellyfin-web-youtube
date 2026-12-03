@@ -86,6 +86,18 @@ export const getEpisodeFilter = (
     };
 };
 
+const VIDEO_METADATA_TABS = [
+    LibraryTab.Videos,
+    LibraryTab.Folders,
+    LibraryTab.Movies,
+    LibraryTab.MusicVideos,
+    LibraryTab.Collections,
+    LibraryTab.Playlists,
+    LibraryTab.Episodes,
+    LibraryTab.Favorites,
+    LibraryTab.Mixed
+];
+
 const getItemFieldsEnum = (
     viewType: LibraryTab,
     libraryViewSettings: LibraryViewSettings
@@ -104,6 +116,15 @@ const getItemFieldsEnum = (
         itemFields.push(
             ItemFields.DateCreated,
             ItemFields.PrimaryImageAspectRatio
+        );
+    }
+
+    if (VIDEO_METADATA_TABS.indexOf(viewType) !== -1) {
+        itemFields.push(
+            ItemFields.Path,
+            ItemFields.DateCreated,
+            ItemFields.Width,
+            ItemFields.Height
         );
     }
 

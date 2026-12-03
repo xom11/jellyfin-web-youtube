@@ -711,9 +711,19 @@ export class UserSettings {
      * @return {Object} sortOptions object
      */
     getSortValuesLegacy(key, defaultSortBy) {
+        const sortBy = this.getFilter(key + '-sortby') || defaultSortBy || 'DateCreated';
+        const savedSortOrder = this.getFilter(key + '-sortorder');
+        let sortOrder;
+
+        if (savedSortOrder === 'Descending' || savedSortOrder === 'Ascending') {
+            sortOrder = savedSortOrder;
+        } else {
+            sortOrder = typeof sortBy === 'string' && sortBy.indexOf('DateCreated') !== -1 ? 'Descending' : 'Ascending';
+        }
+
         return {
-            sortBy: this.getFilter(key + '-sortby') || defaultSortBy,
-            sortOrder: this.getFilter(key + '-sortorder') === 'Descending' ? 'Descending' : 'Ascending'
+            sortBy,
+            sortOrder
         };
     }
 }

@@ -1,5 +1,6 @@
 import Favorite from '@mui/icons-material/Favorite';
 import Home from '@mui/icons-material/Home';
+import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Icon from '@mui/material/Icon';
 import List from '@mui/material/List';
@@ -8,7 +9,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import ListSubheader from '@mui/material/ListSubheader';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 
 import ListItemLink from 'components/ListItemLink';
@@ -17,6 +18,8 @@ import { useUserViews } from 'hooks/api/useUserViews';
 import { useApi } from 'hooks/useApi';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
+import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
+import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
 import LibraryIcon from '../LibraryIcon';
 import DrawerHeaderLink from './DrawerHeaderLink';
@@ -25,13 +28,26 @@ const MainDrawerContent = () => {
     const { user } = useApi();
     const location = useLocation();
     const { data: userViewsData } = useUserViews({ userId: user?.Id });
-    const userViews = userViewsData?.Items || [];
     const webConfig = useWebConfig();
+    const ytConfig = useYouTubeConfig();
+
+    const userViews = useMemo(() => {
+        const rawViews = userViewsData?.Items || [];
+        return rawViews
+            .filter(view => !isLibraryHidden(view.Id, ytConfig))
+            .map((view, idx) => ({
+                view,
+                order: resolveLibraryAppearance(view, ytConfig, idx).order,
+                idx
+            }))
+            .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.idx - b.idx))
+            .map(entry => entry.view);
+    }, [ userViewsData, ytConfig ]);
 
     const isHomeSelected = location.pathname === '/home' && (!location.search || location.search === '?tab=0');
 
     return (
-        <>
+        <Box className='yt-drawer-content'>
             {/* MAIN LINKS */}
             <List sx={{ paddingTop: 0 }}>
                 <ListItem disablePadding>
@@ -109,7 +125,7 @@ const MainDrawerContent = () => {
                     </List>
                 </>
             )}
-        </>
+        </Box>
     );
 };
 

@@ -7,6 +7,7 @@ import Button from '@mui/material/Button/Button';
 import Icon from '@mui/material/Icon';
 import { Theme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
+import classNames from 'classnames';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 
@@ -20,12 +21,14 @@ import { useApi } from 'hooks/useApi';
 import useCurrentTab from 'hooks/useCurrentTab';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
+import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
+import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
 import UserViewsMenu from './UserViewsMenu';
 
-const MAX_USER_VIEWS_MD = 3;
-const MAX_USER_VIEWS_LG = 5;
-const MAX_USER_VIEWS_XL = 8;
+const MAX_USER_VIEWS_MD = 2;
+const MAX_USER_VIEWS_LG = 4;
+const MAX_USER_VIEWS_XL = 6;
 
 const OVERFLOW_MENU_ID = 'user-view-overflow-menu';
 
@@ -39,7 +42,7 @@ const getCurrentUserView = (
     collectionType: string | null,
     tab: number
 ) => {
-    const isUserViewPath = isDetailsPath(pathname) || isLibraryPath(pathname) || [HOME_PATH, LIST_PATH].includes(pathname);
+    const isUserViewPath = isDetailsPath(pathname) || isLibraryPath(pathname) || [HOME_PATH, LIST_PATH].indexOf(pathname) !== -1;
     if (!isUserViewPath) return undefined;
 
     if (collectionType === CollectionType.Livetv) {
@@ -62,6 +65,7 @@ const UserViewNav = () => {
     const collectionType = searchParams.get('collectionType');
     const { activeTab } = useCurrentTab();
     const { menuLinks } = useWebConfig();
+    const ytConfig = useYouTubeConfig();
 
     const isExtraLargeScreen = useMediaQuery((t: Theme) => t.breakpoints.up('xl'));
     const isLargeScreen = useMediaQuery((t: Theme) => t.breakpoints.up('lg'));
@@ -77,10 +81,22 @@ const UserViewNav = () => {
         isPending
     } = useUserViews({ userId: user?.Id });
 
+    const visibleViews = useMemo(() => {
+        const items = (userViews?.Items || []).filter(view => !isLibraryHidden(view.Id, ytConfig));
+        return items
+            .map((view, idx) => ({
+                view,
+                order: resolveLibraryAppearance(view, ytConfig, idx).order,
+                idx
+            }))
+            .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.idx - b.idx))
+            .map(entry => entry.view);
+    }, [ userViews, ytConfig ]);
+
     const navItems = useMemo(() => [
         ...(menuLinks || []),
-        ...(userViews?.Items || [])
-    ], [ menuLinks, userViews ]);
+        ...visibleViews
+    ], [ menuLinks, visibleViews ]);
 
     const {
         data: ancestors
@@ -116,19 +132,22 @@ const UserViewNav = () => {
     }, []);
 
     const currentUserView = useMemo(() => (
-        getCurrentUserView(userViews?.Items, location.pathname, libraryId || ancestorLibraryId, collectionType, activeTab)
-    ), [ activeTab, collectionType, libraryId, ancestorLibraryId, location.pathname, userViews ]);
+        getCurrentUserView(visibleViews, location.pathname, libraryId || ancestorLibraryId, collectionType, activeTab)
+    ), [ activeTab, collectionType, libraryId, ancestorLibraryId, location.pathname, visibleViews ]);
 
     if (isPending) return null;
+
+    const isFavoritesActive = currentUserView?.Id === MetaView.Favorites.Id;
 
     return (
         <>
             <Button
                 variant='text'
-                color={(currentUserView?.Id === MetaView.Favorites.Id) ? 'primary' : 'inherit'}
+                color='inherit'
                 startIcon={<Favorite />}
                 component={Link}
                 to='/home?tab=1'
+                className={classNames('yt-nav-btn', { 'is-active': isFavoritesActive })}
             >
                 {globalize.translate(MetaView.Favorites.Name)}
             </Button>
@@ -145,20 +164,24 @@ const UserViewNav = () => {
                             href={navItem.url}
                             target='_blank'
                             rel='noopener noreferrer'
+                            className='yt-nav-btn'
                         >
                             {navItem.name}
                         </Button>
                     );
                 }
 
+                const isSelected = navItem.Id === currentUserView?.Id;
+
                 return (
                     <Button
                         key={navItem.Id}
                         variant='text'
-                        color={(navItem.Id === currentUserView?.Id) ? 'primary' : 'inherit'}
+                        color='inherit'
                         startIcon={<LibraryIcon item={navItem} />}
                         component={Link}
                         to={appRouter.getRouteUrl(navItem, { context: navItem.CollectionType }).substring(1)}
+                        className={classNames('yt-nav-btn', { 'is-active': isSelected })}
                     >
                         {navItem.Name}
                     </Button>
@@ -174,6 +197,7 @@ const UserViewNav = () => {
                         aria-controls={OVERFLOW_MENU_ID}
                         aria-haspopup='true'
                         onClick={onOverflowButtonClick}
+                        className='yt-nav-btn'
                     >
                         {globalize.translate('ButtonMore')}
                     </Button>

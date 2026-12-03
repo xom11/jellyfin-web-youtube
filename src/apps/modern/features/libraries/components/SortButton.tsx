@@ -160,6 +160,20 @@ const getSortMenuOptions = (viewType: LibraryTab): SortOption[] => {
     return sortOptionsMapping[viewType] || [];
 };
 
+const DESCENDING_SORT_FIELDS: ItemSortBy[] = [
+    ItemSortBy.DateCreated,
+    ItemSortBy.DateLastContentAdded,
+    ItemSortBy.PremiereDate,
+    ItemSortBy.CommunityRating,
+    ItemSortBy.CriticRating,
+    ItemSortBy.DatePlayed
+];
+
+const getDefaultSortOrder = (sortBy: ItemSortBy[]): SortOrder => {
+    const isDescendingField = sortBy.some((field) => DESCENDING_SORT_FIELDS.indexOf(field) !== -1);
+    return isDescendingField ? SortOrder.Descending : SortOrder.Ascending;
+};
+
 interface SortButtonProps {
     viewType: LibraryTab;
     libraryViewSettings: LibraryViewSettings;
@@ -189,7 +203,7 @@ const SortButton: FC<SortButtonProps> = ({
     const onMenuItemClick = useCallback(
         (sortBy: ItemSortBy[]) => {
             setLibraryViewSettings((prevState) => {
-                let sortOrder: SortOrder = SortOrder.Ascending;
+                let sortOrder: SortOrder = getDefaultSortOrder(sortBy);
                 // If the user clicks the currently selected sort option, toggle the sort order
                 if (isEqual(prevState.SortBy, sortBy)) {
                     sortOrder = prevState.SortOrder === SortOrder.Ascending ? SortOrder.Descending : SortOrder.Ascending;

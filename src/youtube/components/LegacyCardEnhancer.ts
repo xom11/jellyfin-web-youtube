@@ -1,0 +1,734 @@
+import '../theme/youtube.scss';
+
+import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
+import { ItemFields } from '@jellyfin/sdk/lib/generated-client/models/item-fields';
+import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
+import React from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+
+import { playbackManager } from 'components/playback/playbackmanager';
+import { ServerConnections } from 'lib/jellyfin-apiclient';
+
+import {
+    type YouTubeWebConfig,
+    getCachedYouTubeConfig,
+    loadYouTubeConfig,
+    subscribeYouTubeConfig
+} from '../config';
+import {
+    type StatusFeedEntry,
+    type StatusFeedState,
+    formatStatusTooltip,
+    getCachedStatusFeed,
+    getItemStatusInfo,
+    loadStatusFeed,
+    subscribeStatusFeed
+} from '../statusFeed';
+import { matchStatusKey } from '../utils/configMatcher';
+import { getWatchProgress } from '../utils/formatting';
+import { isJellyfinItem4K, normalizeId } from '../utils/platform';
+
+import { StatusFilterBar, type StatusFilterValue } from './StatusFilterBar';
+
+const BATCH_LIMIT = 80;
+const SCAN_DEBOUNCE_MS = 80;
+const FLOATING_BAR_ID = 'jf-yt-floating-status-filter';
+const SESSION_LIST_STATUS_KEY = 'jfYtListStatusFilter';
+
+const VIDEO_TYPES = ['Video', 'Movie', 'Episode', 'MusicVideo'];
+const LIBRARY_ROUTE_PREFIXES = [
+    '/list',
+    '/homevideos',
+    '/movies',
+    '/tv',
+    '/musicvideos',
+    '/boxsets',
+    '/playlists',
+    '/mixed'
+];
+
+interface CachedItemMeta {
+    is4K: boolean;
+    path: string;
+    pct: number;
+}
+
+const metadataCache = new Map<string, CachedItemMeta>();
+const failedIds = new Set<string>();
+const inFlightIds = new Set<string>();
+
+let mountCount = 0;
+let currentConfig: YouTubeWebConfig = getCachedYouTubeConfig();
+let currentFeed: StatusFeedState = getCachedStatusFeed();
+let activeFilter: StatusFilterValue = readListFilter();
+let scanTimer: number | null = null;
+let pollTimer: number | null = null;
+let polledFeedUrl = '';
+
+let floatingContainer: HTMLElement | null = null;
+let floatingRoot: Root | null = null;
+let mutationObserver: MutationObserver | null = null;
+let unsubConfig: (() => void) | null = null;
+let unsubFeed: (() => void) | null = null;
+
+function readListFilter(): StatusFilterValue {
+    try {
+        const stored = window.sessionStorage.getItem(SESSION_LIST_STATUS_KEY);
+        if (stored === 'all' || stored === 'unpublished' || stored === 'published') {
+            return stored;
+        }
+    } catch {
+        // Ignore restricted storage
+    }
+    return 'all';
+}
+
+function writeListFilter(next: StatusFilterValue): void {
+    try {
+        window.sessionStorage.setItem(SESSION_LIST_STATUS_KEY, next);
+    } catch {
+        // Ignore restricted storage
+    }
+}
+
+function getCurrentRoutePath(): string {
+    const hash = window.location.hash || '';
+    let path = hash.startsWith('#') ? hash.slice(1) : '';
+    if (path.startsWith('!')) {
+        path = path.slice(1);
+    }
+    if (!path) {
+        path = window.location.pathname || '';
+    }
+    const queryIdx = path.indexOf('?');
+    if (queryIdx !== -1) {
+        path = path.slice(0, queryIdx);
+    }
+    return path.toLowerCase();
+}
+
+function isLibraryListRoute(): boolean {
+    const path = getCurrentRoutePath();
+    for (const prefix of LIBRARY_ROUTE_PREFIXES) {
+        if (path === prefix || path.startsWith(`${prefix}/`)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function isVideoCardElement(card: Element): boolean {
+    const isFolder = card.getAttribute('data-isfolder');
+    if (isFolder === 'true') {
+        return false;
+    }
+
+    const mediaType = card.getAttribute('data-mediatype') || '';
+    if (mediaType === 'Video') {
+        return true;
+    }
+
+    const itemType = card.getAttribute('data-type') || '';
+    return VIDEO_TYPES.indexOf(itemType) !== -1;
+}
+
+function shouldSkipDirectPlayClick(target: HTMLElement): boolean {
+    if (target.closest('.jf-yt-home-root')) {
+        return true;
+    }
+    if (target.closest('button, input, .emby-checkbox, .cardOverlayButton-br, .itemSelectionPanel')) {
+        return true;
+    }
+    if (target.closest('[data-action="menu"], [data-action="none"], [data-action="edit"]')) {
+        return true;
+    }
+    const selectionPanel = document.querySelector('.selectionCommandsPanel:not(.hide)');
+    return Boolean(selectionPanel);
+}
+
+function handleDocumentClick(event: MouseEvent): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    if (!target || shouldSkipDirectPlayClick(target)) {
+        return;
+    }
+
+    const card = target.closest('.card');
+    if (!card || !isVideoCardElement(card)) {
+        return;
+    }
+
+    const id = card.getAttribute('data-id');
+    if (!id) {
+        return;
+    }
+
+    const serverId = card.getAttribute('data-serverid')
+        || ServerConnections.currentApiClient()?.serverId()
+        || '';
+    const startPositionTicks = parseInt(card.getAttribute('data-positionticks') || '0', 10) || 0;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    void playbackManager.play({
+        ids: [id],
+        serverId,
+        fullscreen: true,
+        startPositionTicks
+    });
+}
+
+function getExistingProgressPct(card: Element): number {
+    const legacyFill = card.querySelector('.itemProgressBarForeground') as HTMLElement | null;
+    if (legacyFill?.style.width) {
+        const parsed = parseFloat(legacyFill.style.width);
+        if (Number.isFinite(parsed) && parsed > 0) {
+            return Math.min(100, Math.max(1.5, parsed));
+        }
+    }
+
+    const muiProgress = card.querySelector('.itemLinearProgress[aria-valuenow]');
+    if (muiProgress) {
+        const raw = muiProgress.getAttribute('aria-valuenow');
+        const parsed = raw ? parseFloat(raw) : 0;
+        if (Number.isFinite(parsed) && parsed > 0) {
+            return Math.min(100, Math.max(1.5, parsed));
+        }
+    }
+
+    return 0;
+}
+
+function syncCardProgressBar(card: Element, pct: number): void {
+    const scalable = card.querySelector('.cardScalable');
+    if (!scalable) {
+        return;
+    }
+
+    const existing = scalable.querySelector('.jf-yt-progress') as HTMLElement | null;
+
+    if (pct <= 0) {
+        card.removeAttribute('data-yt-progress');
+        if (existing) {
+            existing.remove();
+        }
+        return;
+    }
+
+    const clamped = Math.min(100, Math.max(1.5, pct));
+    card.setAttribute('data-yt-progress', '1');
+
+    if (existing) {
+        const fill = existing.querySelector('.jf-yt-progress-fill') as HTMLElement | null;
+        if (fill) {
+            fill.style.width = `${clamped}%`;
+        }
+        return;
+    }
+
+    const bar = document.createElement('div');
+    bar.className = 'jf-yt-progress';
+
+    const fill = document.createElement('div');
+    fill.className = 'jf-yt-progress-fill';
+    fill.style.width = `${clamped}%`;
+
+    bar.appendChild(fill);
+    scalable.appendChild(bar);
+}
+
+function syncCardBadges(
+    card: Element,
+    is4K: boolean,
+    statusEntry: StatusFeedEntry | null,
+    publishedLabel?: string
+): void {
+    const scalable = card.querySelector('.cardScalable');
+    if (!scalable) {
+        return;
+    }
+
+    let container = scalable.querySelector('.jf-yt-card-badges') as HTMLElement | null;
+
+    if (!is4K && !statusEntry) {
+        if (container) {
+            container.remove();
+        }
+        return;
+    }
+
+    if (!container) {
+        container = document.createElement('div');
+        container.className = 'jf-yt-card-badges';
+        scalable.appendChild(container);
+    }
+
+    let badge4k = container.querySelector('.jf-yt-card-badge-4k') as HTMLElement | null;
+    if (is4K) {
+        if (!badge4k) {
+            badge4k = document.createElement('span');
+            badge4k.className = 'jf-yt-card-badge-4k';
+            badge4k.textContent = '4K';
+            container.appendChild(badge4k);
+        }
+    } else if (badge4k) {
+        badge4k.remove();
+    }
+
+    let badgeStatus = container.querySelector('.jf-yt-card-badge-status') as HTMLElement | null;
+    if (statusEntry) {
+        const tooltip = formatStatusTooltip(statusEntry, publishedLabel);
+        if (!badgeStatus) {
+            badgeStatus = document.createElement('span');
+            badgeStatus.className = 'jf-yt-card-badge-status';
+            const svgNs = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(svgNs, 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('width', '12');
+            svg.setAttribute('height', '12');
+            svg.setAttribute('fill', 'currentColor');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(svgNs, 'path');
+            path.setAttribute('d', 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z');
+            svg.appendChild(path);
+            badgeStatus.appendChild(svg);
+            container.appendChild(badgeStatus);
+        }
+        badgeStatus.title = tooltip;
+        badgeStatus.setAttribute('aria-label', tooltip);
+    } else if (badgeStatus) {
+        badgeStatus.remove();
+    }
+}
+
+function handleFloatingFilterChange(next: StatusFilterValue): void {
+    activeFilter = next;
+    writeListFilter(next);
+    enhanceCards();
+}
+
+function unmountFloatingStatusBar(): void {
+    if (floatingRoot) {
+        floatingRoot.unmount();
+        floatingRoot = null;
+    }
+    if (floatingContainer) {
+        floatingContainer.remove();
+        floatingContainer = null;
+    }
+}
+
+function syncFloatingStatusBar(
+    enabled: boolean,
+    publishedCount: number,
+    unpublishedCount: number,
+    totalCards: number
+): void {
+    const shouldShow = enabled
+        && isLibraryListRoute()
+        && (publishedCount + unpublishedCount > 0);
+
+    if (!shouldShow) {
+        unmountFloatingStatusBar();
+        return;
+    }
+
+    if (!floatingContainer || !document.body.contains(floatingContainer)) {
+        unmountFloatingStatusBar();
+        floatingContainer = document.createElement('div');
+        floatingContainer.id = FLOATING_BAR_ID;
+        document.body.appendChild(floatingContainer);
+        floatingRoot = createRoot(floatingContainer);
+    }
+
+    if (floatingRoot) {
+        floatingRoot.render(
+            React.createElement(StatusFilterBar, {
+                value: activeFilter,
+                onChange: handleFloatingFilterChange,
+                counts: {
+                    all: totalCards,
+                    published: publishedCount,
+                    unpublished: unpublishedCount
+                },
+                unpublishedLabel: currentConfig.statusFeed?.unpublishedLabel || 'Unpublished',
+                publishedLabel: currentConfig.statusFeed?.publishedLabel || 'Published',
+                feedLabel: currentConfig.statusFeed?.label,
+                floating: true,
+                compact: true
+            })
+        );
+    }
+}
+
+function markBatchFailed(batchIds: string[], exclude?: Set<string>): void {
+    for (const rawId of batchIds) {
+        const norm = normalizeId(rawId);
+        if (norm && !exclude?.has(norm)) {
+            failedIds.add(norm);
+        }
+    }
+}
+
+function clearBatchInFlight(batchIds: string[]): void {
+    for (const rawId of batchIds) {
+        const norm = normalizeId(rawId);
+        if (norm) {
+            inFlightIds.delete(norm);
+        }
+    }
+}
+
+function storeBatchItems(items: BaseItemDto[]): Set<string> {
+    const returnedIds = new Set<string>();
+    for (const item of items) {
+        const norm = normalizeId(item.Id);
+        if (!norm) {
+            continue;
+        }
+        returnedIds.add(norm);
+        metadataCache.set(norm, {
+            is4K: isJellyfinItem4K(item),
+            path: item.Path || '',
+            pct: getWatchProgress(item).pct
+        });
+    }
+    return returnedIds;
+}
+
+async function hydrateBatch(serverId: string, batchIds: string[]): Promise<void> {
+    const apiClient = serverId ?
+        ServerConnections.getApiClient(serverId) :
+        ServerConnections.currentApiClient();
+    const resolvedServerId = serverId || apiClient?.serverId();
+    const api = resolvedServerId ? ServerConnections.getApi(resolvedServerId) : undefined;
+    const userId = apiClient?.getCurrentUserId();
+
+    if (!api || !userId || batchIds.length === 0) {
+        markBatchFailed(batchIds);
+        clearBatchInFlight(batchIds);
+        return;
+    }
+
+    try {
+        const response = await getLibraryApi(api).getItems({
+            userId,
+            ids: batchIds,
+            fields: [
+                ItemFields.Path,
+                ItemFields.Width,
+                ItemFields.Height,
+                ItemFields.DateCreated
+            ],
+            enableUserData: true
+        });
+
+        const returnedIds = storeBatchItems(response.data.Items || []);
+        markBatchFailed(batchIds, returnedIds);
+    } catch {
+        markBatchFailed(batchIds);
+    } finally {
+        clearBatchInFlight(batchIds);
+        scheduleScan();
+    }
+}
+
+function hydrateMissingMetadata(pendingByServer: Map<string, string[]>): void {
+    pendingByServer.forEach((rawIds, serverId) => {
+        for (let i = 0; i < rawIds.length; i += BATCH_LIMIT) {
+            const batch = rawIds.slice(i, i + BATCH_LIMIT);
+            for (const id of batch) {
+                const norm = normalizeId(id);
+                if (norm) {
+                    inFlightIds.add(norm);
+                }
+            }
+            void hydrateBatch(serverId, batch);
+        }
+    });
+}
+
+function resolveCardStatus(
+    rawPath: string,
+    statusFeedEnabled: boolean
+): { statusEntry: StatusFeedEntry | null; cardState: 'published' | 'unpublished' | null } {
+    if (!statusFeedEnabled || !rawPath) {
+        return { statusEntry: null, cardState: null };
+    }
+
+    const key = matchStatusKey(rawPath, currentConfig.statusFeed?.keyRules);
+    if (!key) {
+        return { statusEntry: null, cardState: null };
+    }
+
+    const statusEntry = getItemStatusInfo(rawPath, currentConfig, currentFeed);
+    return {
+        statusEntry,
+        cardState: statusEntry ? 'published' : 'unpublished'
+    };
+}
+
+function queueCardHydration(
+    rawId: string,
+    normId: string,
+    serverId: string,
+    cached: CachedItemMeta | undefined,
+    pendingByServer: Map<string, string[]>,
+    queuedInScan: Set<string>
+): void {
+    if (cached || !normId || failedIds.has(normId) || inFlightIds.has(normId) || queuedInScan.has(normId)) {
+        return;
+    }
+
+    queuedInScan.add(normId);
+    const list = pendingByServer.get(serverId) || [];
+    list.push(rawId);
+    pendingByServer.set(serverId, list);
+}
+
+function enhanceSingleCard(
+    card: Element,
+    statusFeedEnabled: boolean,
+    isListPage: boolean,
+    pendingByServer: Map<string, string[]>,
+    queuedInScan: Set<string>
+): 'published' | 'unpublished' | null {
+    const rawId = (card.getAttribute('data-id') || '').trim();
+    const normId = normalizeId(rawId);
+    const serverId = (card.getAttribute('data-serverid') || '').trim();
+    const cached = normId ? metadataCache.get(normId) : undefined;
+
+    queueCardHydration(rawId, normId, serverId, cached, pendingByServer, queuedInScan);
+
+    const is4K = Boolean(cached?.is4K);
+    if (is4K) {
+        card.setAttribute('data-is-4k', 'true');
+    } else {
+        card.removeAttribute('data-is-4k');
+    }
+
+    const progressPct = cached && cached.pct > 0 ? cached.pct : getExistingProgressPct(card);
+    syncCardProgressBar(card, progressPct);
+
+    const rawPath = cached?.path || card.getAttribute('data-path') || '';
+    const { statusEntry, cardState } = resolveCardStatus(rawPath, statusFeedEnabled);
+
+    if (cardState) {
+        card.setAttribute('data-yt-state', cardState);
+    } else {
+        card.removeAttribute('data-yt-state');
+    }
+
+    const shouldFilterOut = Boolean(
+        statusFeedEnabled
+        && isListPage
+        && cardState
+        && activeFilter !== 'all'
+        && activeFilter !== cardState
+    );
+    card.classList.toggle('jf-yt-filtered-out', shouldFilterOut);
+
+    syncCardBadges(card, is4K, statusEntry, currentConfig.statusFeed?.publishedLabel);
+    return cardState;
+}
+
+function enhanceCards(): void {
+    const statusFeedUrl = (currentConfig.statusFeed?.url || '').trim();
+    const statusFeedEnabled = Boolean(statusFeedUrl) && currentFeed.loaded;
+    const isListPage = isLibraryListRoute();
+
+    const pendingByServer = new Map<string, string[]>();
+    const queuedInScan = new Set<string>();
+
+    const allCards = document.querySelectorAll('.card');
+    let publishedCount = 0;
+    let unpublishedCount = 0;
+    let videoCardCount = 0;
+
+    for (const card of Array.from(allCards)) {
+        if (card.closest('.jf-yt-home-root')) {
+            continue;
+        }
+
+        if (!isVideoCardElement(card)) {
+            card.classList.remove('jf-yt-filtered-out');
+            continue;
+        }
+
+        videoCardCount++;
+        const cardState = enhanceSingleCard(card, statusFeedEnabled, isListPage, pendingByServer, queuedInScan);
+        if (cardState === 'published') {
+            publishedCount++;
+        } else if (cardState === 'unpublished') {
+            unpublishedCount++;
+        }
+    }
+
+    if (pendingByServer.size > 0) {
+        hydrateMissingMetadata(pendingByServer);
+    }
+
+    syncFloatingStatusBar(statusFeedEnabled, publishedCount, unpublishedCount, videoCardCount);
+}
+
+function scheduleScan(): void {
+    if (scanTimer !== null) {
+        return;
+    }
+
+    scanTimer = window.setTimeout(() => {
+        scanTimer = null;
+        enhanceCards();
+    }, SCAN_DEBOUNCE_MS);
+}
+
+function syncStatusFeedPolling(config: YouTubeWebConfig): void {
+    const feedUrl = (config.statusFeed?.url || '').trim();
+    if (!feedUrl) {
+        polledFeedUrl = '';
+        if (pollTimer !== null) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+        }
+        return;
+    }
+
+    void loadStatusFeed(config);
+
+    if (polledFeedUrl === feedUrl && pollTimer !== null) {
+        return;
+    }
+
+    if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+    }
+
+    polledFeedUrl = feedUrl;
+    const rawPoll = config.statusFeed?.pollIntervalMs;
+    const intervalMs = typeof rawPoll === 'number' && Number.isFinite(rawPoll) && rawPoll > 0 ?
+        Math.max(rawPoll, 15000) :
+        60000;
+
+    pollTimer = window.setInterval(() => {
+        void loadStatusFeed(currentConfig, true);
+    }, intervalMs);
+}
+
+function handleMutationRecords(records: MutationRecord[]): void {
+    for (const record of records) {
+        const target = record.target as Node | null;
+        if (target && floatingContainer && floatingContainer.contains(target)) {
+            continue;
+        }
+        scheduleScan();
+        return;
+    }
+}
+
+function handleRouteChange(): void {
+    scheduleScan();
+}
+
+function teardown(): void {
+    if (scanTimer !== null) {
+        window.clearTimeout(scanTimer);
+        scanTimer = null;
+    }
+
+    if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+    }
+    polledFeedUrl = '';
+
+    if (mutationObserver) {
+        mutationObserver.disconnect();
+        mutationObserver = null;
+    }
+
+    if (unsubConfig) {
+        unsubConfig();
+        unsubConfig = null;
+    }
+
+    if (unsubFeed) {
+        unsubFeed();
+        unsubFeed = null;
+    }
+
+    document.removeEventListener('click', handleDocumentClick, true);
+    window.removeEventListener('hashchange', handleRouteChange);
+    window.removeEventListener('popstate', handleRouteChange);
+    document.removeEventListener('viewshow', handleRouteChange);
+    document.removeEventListener('pageshow', handleRouteChange);
+
+    unmountFloatingStatusBar();
+}
+
+/**
+ * Triggers an immediate debounced rescan of legacy/modern cards outside YouTubeHome.
+ */
+export function triggerLegacyCardRefresh(): void {
+    scheduleScan();
+}
+
+/**
+ * Mounts delegated direct-play click handling, 4K/status metadata hydration, red progress bars,
+ * and floating StatusFilterBar support for legacy and upstream library card views.
+ */
+export function mountLegacyCardEnhancer(): () => void {
+    mountCount++;
+
+    if (mountCount === 1) {
+        currentConfig = getCachedYouTubeConfig();
+        currentFeed = getCachedStatusFeed();
+
+        unsubConfig = subscribeYouTubeConfig(cfg => {
+            currentConfig = cfg;
+            syncStatusFeedPolling(cfg);
+            scheduleScan();
+        });
+
+        unsubFeed = subscribeStatusFeed(feed => {
+            currentFeed = feed;
+            scheduleScan();
+        });
+
+        void loadYouTubeConfig();
+        syncStatusFeedPolling(currentConfig);
+
+        document.addEventListener('click', handleDocumentClick, true);
+        window.addEventListener('hashchange', handleRouteChange);
+        window.addEventListener('popstate', handleRouteChange);
+        document.addEventListener('viewshow', handleRouteChange);
+        document.addEventListener('pageshow', handleRouteChange);
+
+        if (document.body) {
+            mutationObserver = new MutationObserver(handleMutationRecords);
+            mutationObserver.observe(document.body, {
+                childList: true,
+                subtree: true
+            });
+        }
+
+        scheduleScan();
+    } else {
+        scheduleScan();
+    }
+
+    let cleaned = false;
+    return () => {
+        if (cleaned) {
+            return;
+        }
+        cleaned = true;
+        mountCount = Math.max(0, mountCount - 1);
+        if (mountCount === 0) {
+            teardown();
+        }
+    };
+}

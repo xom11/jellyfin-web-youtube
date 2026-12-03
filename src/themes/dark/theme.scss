@@ -1,32 +1,50 @@
 /* Import the base theme */
-@use '../_base/theme';
+@use '../_base/theme' with (
+    $background-default: #0f0f0f,
+    $background-paper: #212121,
+    $surface-overlay: #181818,
+    $appBar-defaultBg: #0f0f0f,
+    $appBar-transparentBg: rgba(15, 15, 15, 0.9),
+    $text-primary: #f1f1f1,
+    $text-secondary: #aaa,
+    $divider: rgba(255, 255, 255, 0.1),
+    $filledInput-bg: #121212,
+    $filledInput-borderColor: rgba(255, 255, 255, 0.18),
+    $button-inheritContainedBg: #272727,
+    $button-inheritContainedHoverBg: #3f3f3f,
+    $snackbarContent-bg: #212121,
+    $snackbarContent-color: #f1f1f1,
+    $card-borderRadius: 12px
+);
 
 /* Card background color variants */
 .defaultCardBackground1 {
-    background-color: #00455c;
+    background-color: #181818;
 }
 
 .defaultCardBackground2 {
-    background-color: #44bae1;
+    background-color: #212121;
 }
 
 .defaultCardBackground3 {
-    background-color: #00a4db;
+    background-color: #272727;
 }
 
 .defaultCardBackground4 {
-    background-color: #1c4c5c;
+    background-color: #1c1c1c;
 }
 
 .defaultCardBackground5 {
-    background-color: #007ea8;
+    background-color: #2c2c2c;
 }
 
 /* Detail ribbon on item details pages */
 .detailRibbon {
-    background: rgba(var(--jf-palette-background-paperChannel, 32 32 32) / 0.8);
+    background: rgba(15, 15, 15, 0.88);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 
     .layout-tv & {
         background: none;
+        border-bottom: 0;
     }
 }

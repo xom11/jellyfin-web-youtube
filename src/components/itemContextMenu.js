@@ -703,7 +703,7 @@ function play(item, resume, queue, queueNext) {
         });
     } else {
         const sortParentId = 'items-' + (item.IsFolder ? item.Id : item.ParentId) + '-Folder';
-        const sortValues = userSettings.getSortValuesLegacy(sortParentId);
+        const sortValues = userSettings.getSortValuesLegacy(sortParentId, item.IsFolder ? 'IsFolder,DateCreated' : 'DateCreated');
 
         playbackManager[method]({
             items: [item],

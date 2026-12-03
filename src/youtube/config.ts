@@ -1,0 +1,392 @@
+import { normalizeId } from './utils/platform';
+
+export type StatusKeyRuleType = 'prefix-library' | 'flat-prefix';
+
+export interface StatusKeyRule {
+    type: StatusKeyRuleType;
+    prefix: string;
+    libraryPrefix?: string;
+    preserveSubdirsFor?: string[];
+    flattenFolders?: Record<string, string>;
+}
+
+export interface StatusFeedConfig {
+    url: string;
+    pollIntervalMs?: number;
+    label?: string;
+    publishedLabel?: string;
+    unpublishedLabel?: string;
+    keyRules?: StatusKeyRule[];
+}
+
+export interface LibrarySectionConfig {
+    id?: string;
+    nameMatch?: string;
+    label?: string;
+    icon?: string;
+    color?: string;
+    rgb?: string;
+    strongColor?: string;
+    folderDepth?: number;
+}
+
+export interface BrandingConfig {
+    appTitle?: string;
+    shortTitle?: string;
+}
+
+export interface YouTubeWebConfig {
+    branding?: BrandingConfig;
+    hiddenLibraryIds?: string[];
+    sections?: LibrarySectionConfig[];
+    statusFeed?: StatusFeedConfig;
+}
+
+export const DEFAULT_YOUTUBE_CONFIG: YouTubeWebConfig = {
+    branding: {
+        appTitle: 'YouTube',
+        shortTitle: 'YT'
+    },
+    hiddenLibraryIds: [],
+    sections: [],
+    statusFeed: {
+        url: '',
+        pollIntervalMs: 60000,
+        label: 'YouTube',
+        publishedLabel: 'Published',
+        unpublishedLabel: 'Unpublished',
+        keyRules: []
+    }
+};
+
+const CONFIG_URL = 'data/config.json';
+const CONFIG_TTL_MS = 60000;
+
+let cachedConfig: YouTubeWebConfig = cloneDefaultConfig();
+let lastLoadedAt = 0;
+let hasLoaded = false;
+let inFlightPromise: Promise<YouTubeWebConfig> | null = null;
+let inFlightRequestId = 0;
+let latestRequestId = 0;
+const listeners = new Set<(cfg: YouTubeWebConfig) => void>();
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function getTrimmedString(obj: Record<string, unknown>, key: string): string | undefined {
+    const val = obj[key];
+    if (typeof val !== 'string') {
+        return undefined;
+    }
+    const trimmed = val.trim();
+    return trimmed || undefined;
+}
+
+function cloneDefaultConfig(): YouTubeWebConfig {
+    return {
+        branding: {
+            appTitle: DEFAULT_YOUTUBE_CONFIG.branding?.appTitle,
+            shortTitle: DEFAULT_YOUTUBE_CONFIG.branding?.shortTitle
+        },
+        hiddenLibraryIds: [],
+        sections: [],
+        statusFeed: {
+            url: DEFAULT_YOUTUBE_CONFIG.statusFeed?.url || '',
+            pollIntervalMs: DEFAULT_YOUTUBE_CONFIG.statusFeed?.pollIntervalMs,
+            label: DEFAULT_YOUTUBE_CONFIG.statusFeed?.label,
+            publishedLabel: DEFAULT_YOUTUBE_CONFIG.statusFeed?.publishedLabel,
+            unpublishedLabel: DEFAULT_YOUTUBE_CONFIG.statusFeed?.unpublishedLabel,
+            keyRules: []
+        }
+    };
+}
+
+function sanitizeStringArray(rawValue: unknown): string[] | undefined {
+    if (!Array.isArray(rawValue)) {
+        return undefined;
+    }
+
+    const result: string[] = [];
+    for (const entry of rawValue) {
+        if (typeof entry === 'string' && entry.trim()) {
+            result.push(entry.trim());
+        }
+    }
+    return result;
+}
+
+function sanitizeStringRecord(rawValue: unknown): Record<string, string> | undefined {
+    if (!isPlainObject(rawValue)) {
+        return undefined;
+    }
+
+    const result: Record<string, string> = {};
+    for (const key of Object.keys(rawValue)) {
+        const val = getTrimmedString(rawValue, key);
+        if (val) {
+            result[key] = val;
+        }
+    }
+    return result;
+}
+
+function sanitizeKeyRule(item: unknown): StatusKeyRule | null {
+    if (!isPlainObject(item)) {
+        return null;
+    }
+
+    const ruleType = item['type'];
+    const prefix = item['prefix'];
+    if ((ruleType !== 'prefix-library' && ruleType !== 'flat-prefix') || typeof prefix !== 'string' || !prefix) {
+        return null;
+    }
+
+    const rule: StatusKeyRule = { type: ruleType, prefix };
+    const libraryPrefix = getTrimmedString(item, 'libraryPrefix');
+    if (libraryPrefix) {
+        rule.libraryPrefix = libraryPrefix;
+    }
+
+    const subdirs = sanitizeStringArray(item['preserveSubdirsFor']);
+    if (subdirs) {
+        rule.preserveSubdirsFor = subdirs;
+    }
+
+    const flattenFolders = sanitizeStringRecord(item['flattenFolders']);
+    if (flattenFolders) {
+        rule.flattenFolders = flattenFolders;
+    }
+
+    return rule;
+}
+
+function sanitizeKeyRules(rawRules: unknown): StatusKeyRule[] {
+    if (!Array.isArray(rawRules)) {
+        return [];
+    }
+
+    const rules: StatusKeyRule[] = [];
+    for (const item of rawRules) {
+        const rule = sanitizeKeyRule(item);
+        if (rule) {
+            rules.push(rule);
+        }
+    }
+    return rules;
+}
+
+const SECTION_STRING_KEYS: Array<keyof Omit<LibrarySectionConfig, 'id' | 'folderDepth'>> = [
+    'nameMatch',
+    'label',
+    'icon',
+    'color',
+    'rgb',
+    'strongColor'
+];
+
+function sanitizeSection(item: unknown): LibrarySectionConfig | null {
+    if (!isPlainObject(item)) {
+        return null;
+    }
+
+    const section: LibrarySectionConfig = {};
+    if (typeof item['id'] === 'string') {
+        const normalized = normalizeId(item['id']);
+        if (normalized) {
+            section.id = normalized;
+        }
+    }
+
+    for (const key of SECTION_STRING_KEYS) {
+        const val = getTrimmedString(item, key);
+        if (val) {
+            section[key] = val;
+        }
+    }
+
+    const folderDepth = item['folderDepth'];
+    if (typeof folderDepth === 'number' && Number.isFinite(folderDepth)) {
+        section.folderDepth = folderDepth;
+    }
+
+    return section;
+}
+
+function sanitizeSections(rawSections: unknown): LibrarySectionConfig[] {
+    if (!Array.isArray(rawSections)) {
+        return [];
+    }
+
+    const sections: LibrarySectionConfig[] = [];
+    for (const item of rawSections) {
+        const section = sanitizeSection(item);
+        if (section) {
+            sections.push(section);
+        }
+    }
+    return sections;
+}
+
+function mergeBranding(rawBranding: unknown, merged: YouTubeWebConfig): void {
+    if (!isPlainObject(rawBranding)) {
+        return;
+    }
+
+    const appTitle = getTrimmedString(rawBranding, 'appTitle');
+    if (appTitle) {
+        merged.branding!.appTitle = appTitle;
+    }
+
+    const shortTitle = getTrimmedString(rawBranding, 'shortTitle');
+    if (shortTitle) {
+        merged.branding!.shortTitle = shortTitle;
+    }
+}
+
+function mergeHiddenLibraryIds(rawHidden: unknown, merged: YouTubeWebConfig): void {
+    if (!Array.isArray(rawHidden)) {
+        return;
+    }
+
+    const hiddenIds: string[] = [];
+    for (const entry of rawHidden) {
+        if (typeof entry !== 'string') {
+            continue;
+        }
+        const normalized = normalizeId(entry);
+        if (normalized && hiddenIds.indexOf(normalized) === -1) {
+            hiddenIds.push(normalized);
+        }
+    }
+    merged.hiddenLibraryIds = hiddenIds;
+}
+
+function mergeStatusFeed(rawFeed: unknown, merged: YouTubeWebConfig): void {
+    if (!isPlainObject(rawFeed)) {
+        return;
+    }
+
+    if (typeof rawFeed['url'] === 'string') {
+        merged.statusFeed!.url = rawFeed['url'].trim();
+    }
+
+    const pollInterval = rawFeed['pollIntervalMs'];
+    if (typeof pollInterval === 'number' && Number.isFinite(pollInterval) && pollInterval > 0) {
+        merged.statusFeed!.pollIntervalMs = pollInterval;
+    }
+
+    const label = getTrimmedString(rawFeed, 'label');
+    if (label) {
+        merged.statusFeed!.label = label;
+    }
+
+    const publishedLabel = getTrimmedString(rawFeed, 'publishedLabel');
+    if (publishedLabel) {
+        merged.statusFeed!.publishedLabel = publishedLabel;
+    }
+
+    const unpublishedLabel = getTrimmedString(rawFeed, 'unpublishedLabel');
+    if (unpublishedLabel) {
+        merged.statusFeed!.unpublishedLabel = unpublishedLabel;
+    }
+
+    merged.statusFeed!.keyRules = sanitizeKeyRules(rawFeed['keyRules']);
+}
+
+function mergeConfig(raw: unknown): YouTubeWebConfig {
+    const merged = cloneDefaultConfig();
+    if (!isPlainObject(raw)) {
+        return merged;
+    }
+
+    mergeBranding(raw['branding'], merged);
+    mergeHiddenLibraryIds(raw['hiddenLibraryIds'], merged);
+
+    if (Array.isArray(raw['sections'])) {
+        merged.sections = sanitizeSections(raw['sections']);
+    }
+
+    mergeStatusFeed(raw['statusFeed'], merged);
+    return merged;
+}
+
+function notifyListeners(config: YouTubeWebConfig): void {
+    listeners.forEach((listener) => {
+        try {
+            listener(config);
+        } catch {
+            // Ignore listener errors to avoid breaking other subscribers
+        }
+    });
+}
+
+export function getCachedYouTubeConfig(): YouTubeWebConfig {
+    return cachedConfig;
+}
+
+export function subscribeYouTubeConfig(listener: (cfg: YouTubeWebConfig) => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
+export async function loadYouTubeConfig(force?: boolean): Promise<YouTubeWebConfig> {
+    const now = Date.now();
+    if (!force && hasLoaded && now - lastLoadedAt < CONFIG_TTL_MS) {
+        return cachedConfig;
+    }
+
+    if (!force && inFlightPromise) {
+        return inFlightPromise;
+    }
+
+    if (typeof fetch !== 'function') {
+        hasLoaded = true;
+        lastLoadedAt = Date.now();
+        return cachedConfig;
+    }
+
+    const requestId = ++latestRequestId;
+    const prevSignature = JSON.stringify(cachedConfig);
+    inFlightRequestId = requestId;
+
+    const requestPromise = (async () => {
+        try {
+            const response = await fetch(CONFIG_URL, { cache: 'no-store' });
+            if (!response.ok) {
+                if (requestId === latestRequestId) {
+                    hasLoaded = true;
+                    lastLoadedAt = Date.now();
+                }
+                return cachedConfig;
+            }
+
+            const raw = (await response.json()) as unknown;
+            const nextConfig = mergeConfig(raw);
+            if (requestId === latestRequestId) {
+                cachedConfig = nextConfig;
+                hasLoaded = true;
+                lastLoadedAt = Date.now();
+                if (JSON.stringify(nextConfig) !== prevSignature) {
+                    notifyListeners(cachedConfig);
+                }
+            }
+            return cachedConfig;
+        } catch {
+            if (requestId === latestRequestId) {
+                hasLoaded = true;
+                lastLoadedAt = Date.now();
+            }
+            return cachedConfig;
+        } finally {
+            if (inFlightRequestId === requestId) {
+                inFlightPromise = null;
+            }
+        }
+    })();
+
+    inFlightPromise = requestPromise;
+    return requestPromise;
+}

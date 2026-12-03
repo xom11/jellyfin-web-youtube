@@ -148,10 +148,41 @@ function getMediaStreamTextTracks(mediaSource) {
 }
 
 function zoomIn(elem) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        return Promise.resolve();
+    }
+
     return new Promise(resolve => {
         const duration = 240;
+        const animEvent = dom.whichAnimationEvent();
+        const cancelEvent = dom.whichAnimationCancelEvent();
+        let done = false;
+        let fallbackTimer = 0;
+
+        const finish = () => {
+            if (done) {
+                return;
+            }
+            done = true;
+            if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = 0;
+            }
+            dom.removeEventListener(elem, animEvent, finish, {
+                once: true
+            });
+            dom.removeEventListener(elem, cancelEvent, finish, {
+                once: true
+            });
+            resolve();
+        };
+
+        fallbackTimer = setTimeout(finish, 500);
         elem.style.animation = `htmlvideoplayer-zoomin ${duration}ms ease-in normal`;
-        dom.addEventListener(elem, dom.whichAnimationEvent(), resolve, {
+        dom.addEventListener(elem, animEvent, finish, {
+            once: true
+        });
+        dom.addEventListener(elem, cancelEvent, finish, {
             once: true
         });
     });

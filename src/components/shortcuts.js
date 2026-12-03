@@ -260,7 +260,7 @@ function executeAction(card, target, action) {
         case ItemAction.Play:
         case ItemAction.Resume: {
             const startPositionTicks = parseInt(card.getAttribute('data-positionticks') || '0', 10);
-            const sortValues = userSettings.getSortValuesLegacy(sortParentId, 'SortName');
+            const sortValues = userSettings.getSortValuesLegacy(sortParentId, item.IsFolder ? 'IsFolder,DateCreated' : 'DateCreated');
 
             if (playbackManager.canPlay(item)) {
                 playbackManager.play({

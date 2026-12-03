@@ -1,0 +1,192 @@
+.videoPlayerContainer.jf-mini-mode,
+.videoPlayerContainer.jf-mini-player {
+    position: fixed !important;
+    top: auto !important;
+    left: auto !important;
+    right: 20px !important;
+    bottom: 20px !important;
+    width: 340px !important;
+    height: 192px !important;
+    z-index: 1400 !important;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.16);
+    background: #000 !important;
+    cursor: pointer;
+    touch-action: none;
+    animation: jf-mini-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes jf-mini-in {
+    from {
+        opacity: 0.65;
+        transform: scale(1.1) translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.videoPlayerContainer.jf-mini-mode video.htmlvideoplayer,
+.videoPlayerContainer.jf-mini-player video.htmlvideoplayer {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: contain;
+    pointer-events: none !important;
+}
+
+.jf-mini-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 6px;
+    box-sizing: border-box;
+    background:
+        linear-gradient(
+            180deg,
+            rgba(0, 0, 0, 0.58) 0%,
+            rgba(0, 0, 0, 0) 42%,
+            rgba(0, 0, 0, 0) 56%,
+            rgba(0, 0, 0, 0.68) 100%
+        );
+    user-select: none;
+    touch-action: none;
+}
+
+.jf-mini-hitarea {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    appearance: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.jf-mini-top,
+.jf-mini-bottom {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    pointer-events: none;
+}
+
+.jf-mini-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 0.74rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+}
+
+.jf-mini-btn {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: rgba(15, 15, 15, 0.76);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: 0 0 auto;
+    pointer-events: auto;
+    backdrop-filter: blur(4px);
+    transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.jf-mini-btn svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+    pointer-events: none;
+}
+
+.jf-mini-btn:active {
+    transform: scale(0.92);
+}
+
+@media (hover: hover) {
+    .jf-mini-btn:hover {
+        background: rgba(24, 24, 24, 0.94);
+    }
+}
+
+.jf-mini-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.22);
+    pointer-events: none;
+}
+
+.jf-mini-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: #f03;
+    transition: width 200ms linear;
+}
+
+.jf-osd-minimize-btn svg {
+    width: 1.5em;
+    height: 1.5em;
+    fill: currentColor;
+    display: block;
+}
+
+body.jf-mini-active .jf-hl-root,
+body.jf-mini-active .padded-bottom-page {
+    padding-bottom: 150px !important;
+}
+
+@media (max-width: 900px) {
+    body.jf-mini-active .jf-yt-float-bar {
+        left: 12px;
+        transform: none;
+        max-width: calc(100vw - min(52vw, 224px) - 36px);
+    }
+}
+
+@media (max-width: 640px) {
+    .videoPlayerContainer.jf-mini-mode,
+    .videoPlayerContainer.jf-mini-player {
+        width: min(52vw, 224px) !important;
+        height: auto !important;
+        aspect-ratio: 16 / 9;
+        right: 12px !important;
+        bottom: max(14px, env(safe-area-inset-bottom, 0)) !important;
+        border-radius: 10px;
+    }
+
+    .jf-mini-btn {
+        width: 30px;
+        height: 30px;
+    }
+
+    .jf-mini-btn svg {
+        width: 16px;
+        height: 16px;
+    }
+}

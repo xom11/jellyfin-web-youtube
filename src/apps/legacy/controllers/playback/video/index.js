@@ -34,6 +34,12 @@ import LibraryMenu from 'scripts/libraryMenu';
 import { setBackdropTransparency, TRANSPARENCY_LEVEL } from 'components/backdrop/backdrop';
 import { pluginManager } from 'components/pluginManager';
 
+const MINI_PLAYER_MINIMIZE_PENDING_KEY = '__jfMiniPlayerMinimizePending';
+
+export function setMiniPlayerMinimizePending(pending) {
+    window[MINI_PLAYER_MINIMIZE_PENDING_KEY] = Boolean(pending);
+}
+
 function getOpenedDialog() {
     return document.querySelector('.dialogContainer .dialog.opened');
 }
@@ -535,6 +541,7 @@ export default function (view) {
     }
 
     function onPlaybackStart(e, state) {
+        setMiniPlayerMinimizePending(false);
         console.debug('nowplaying event: ' + e.type);
         const player = this;
         onStateChanged.call(player, e, state);
@@ -552,6 +559,7 @@ export default function (view) {
     }
 
     function onPlaybackStopped(e, state) {
+        setMiniPlayerMinimizePending(false);
         currentRuntimeTicks = null;
         resetUpNextDialog();
         console.debug('nowplaying event: ' + e.type);
@@ -1589,6 +1597,13 @@ export default function (view) {
 
     let playPauseClickTimeout;
     function onViewHideStopPlayback() {
+        if (window[MINI_PLAYER_MINIMIZE_PENDING_KEY]) {
+            setMiniPlayerMinimizePending(false);
+            shell.disableFullscreen();
+            view.removeEventListener('viewbeforehide', onViewHideStopPlayback);
+            return;
+        }
+
         if (playbackManager.isPlayingVideo()) {
             shell.disableFullscreen();
 
@@ -1662,6 +1677,7 @@ export default function (view) {
     nowPlayingDurationText.addEventListener('click', nowPlayingDurationTextClick);
 
     view.addEventListener('viewbeforeshow', function () {
+        setMiniPlayerMinimizePending(false);
         headerElement.classList.add('osdHeader');
         setBackdropTransparency(TRANSPARENCY_LEVEL.Full);
     });

@@ -8,6 +8,7 @@ import { UserSettingsProvider } from 'hooks/useUserSettings';
 import { WebConfigProvider } from 'hooks/useWebConfig';
 import browser from 'scripts/browser';
 import { persister, queryClient } from 'utils/query/queryClient';
+import YouTubeRuntime from 'youtube';
 
 import RootAppRouter from 'RootAppRouter';
 
@@ -26,6 +27,7 @@ const RootApp = () => (
             <UserSettingsProvider>
                 <WebConfigProvider>
                     <QueryClientEventHandler />
+                    <YouTubeRuntime />
                     <RootAppRouter />
                 </WebConfigProvider>
             </UserSettingsProvider>
