@@ -423,7 +423,7 @@ describe('config and statusFeed loaders', () => {
                     ui: { hideTopFavorites: true, hideDesktopOverflowMore: true },
                     hiddenLibraryIds: ['Lib-Hide-1'],
                     sections: [{ id: 'Sec-1', label: 'Section One', dividerBefore: true }],
-                    statusFeed: { url: 'https://example.invalid/feed.json', pollIntervalMs: 30000 }
+                    statusFeed: { url: 'https://example.invalid/feed.json', pollIntervalMs: 30000, allLabel: 'Tất cả' }
                 })
             });
 
@@ -443,6 +443,7 @@ describe('config and statusFeed loaders', () => {
         expect(loadedCfg.hiddenLibraryIds).toEqual(['libhide1']);
         expect(loadedCfg.sections?.[0]?.id).toBe('sec1');
         expect(loadedCfg.sections?.[0]?.dividerBefore).toBe(true);
+        expect(loadedCfg.statusFeed?.allLabel).toBe('Tất cả');
         expect(getCachedYouTubeConfig().branding?.appTitle).toBe('DemoTube');
         expect(listener).toHaveBeenCalledTimes(1);
 

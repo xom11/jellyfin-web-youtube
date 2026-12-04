@@ -14,6 +14,7 @@ export interface StatusFeedConfig {
     url: string;
     pollIntervalMs?: number;
     label?: string;
+    allLabel?: string;
     publishedLabel?: string;
     unpublishedLabel?: string;
     keyRules?: StatusKeyRule[];
@@ -64,6 +65,7 @@ export const DEFAULT_YOUTUBE_CONFIG: YouTubeWebConfig = {
         url: '',
         pollIntervalMs: 60000,
         label: 'YouTube',
+        allLabel: 'All',
         publishedLabel: 'Published',
         unpublishedLabel: 'Unpublished',
         keyRules: []
@@ -110,6 +112,7 @@ function cloneDefaultConfig(): YouTubeWebConfig {
             url: DEFAULT_YOUTUBE_CONFIG.statusFeed?.url || '',
             pollIntervalMs: DEFAULT_YOUTUBE_CONFIG.statusFeed?.pollIntervalMs,
             label: DEFAULT_YOUTUBE_CONFIG.statusFeed?.label,
+            allLabel: DEFAULT_YOUTUBE_CONFIG.statusFeed?.allLabel,
             publishedLabel: DEFAULT_YOUTUBE_CONFIG.statusFeed?.publishedLabel,
             unpublishedLabel: DEFAULT_YOUTUBE_CONFIG.statusFeed?.unpublishedLabel,
             keyRules: []
@@ -298,6 +301,11 @@ function mergeStatusFeed(rawFeed: unknown, merged: YouTubeWebConfig): void {
     const label = getTrimmedString(rawFeed, 'label');
     if (label) {
         merged.statusFeed!.label = label;
+    }
+
+    const allLabel = getTrimmedString(rawFeed, 'allLabel');
+    if (allLabel) {
+        merged.statusFeed!.allLabel = allLabel;
     }
 
     const publishedLabel = getTrimmedString(rawFeed, 'publishedLabel');

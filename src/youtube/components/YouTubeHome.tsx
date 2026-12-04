@@ -250,6 +250,13 @@ function collectKnownItems(
     return map;
 }
 
+const YouTubeLogoSvg: FC = () => (
+    <svg viewBox='0 0 24 17' aria-hidden='true'>
+        <rect width='24' height='17' rx='4.2' fill='#ff0033' />
+        <path d='M9.8 12.2V4.8L16 8.5l-6.2 3.7z' fill='#ffffff' />
+    </svg>
+);
+
 interface HomeVideoCardProps {
     entry: EnrichedVideoEntry;
     api: ReturnType<typeof useApi>['api'];
@@ -304,16 +311,14 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
                     </div>
                 )}
 
-                {(is4K || statusInfo) && (
+                {(statusInfo || is4K) && (
                     <div className='jf-hl-top-badges'>
-                        {is4K && <span className='jf-hl-4k-tag'>4K</span>}
                         {statusInfo && (
                             <span className='jf-hl-yt-tag' title={statusTooltip} aria-label={statusTooltip}>
-                                <svg viewBox='0 0 24 24' width='12' height='12' fill='currentColor' aria-hidden='true'>
-                                    <path d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z' />
-                                </svg>
+                                <YouTubeLogoSvg />
                             </span>
                         )}
+                        {is4K && <span className='jf-hl-4k-tag'>4K</span>}
                     </div>
                 )}
 
@@ -856,7 +861,10 @@ export const YouTubeHome: FC = () => {
                                 <div className='jf-hl-sub-row'>
                                     <span className='jf-hl-sub'>{countLabel}</span>
                                     {isStatusFeedActive && stats.pub > 0 && statusFilter === 'all' && (
-                                        <span className='jf-hl-topic-yt-pill'>{stats.pub} YT</span>
+                                        <span className='jf-hl-topic-yt-pill'>
+                                            <YouTubeLogoSvg />
+                                            <span>{stats.pub} YT</span>
+                                        </span>
                                     )}
                                 </div>
                             </div>
@@ -1083,6 +1091,7 @@ export const YouTubeHome: FC = () => {
                         value={statusFilter}
                         onChange={handleStatusFilterChange}
                         counts={statusCounts}
+                        allLabel={config.statusFeed?.allLabel || (isVi ? 'Tất cả' : 'All')}
                         unpublishedLabel={config.statusFeed?.unpublishedLabel || 'Unpublished'}
                         publishedLabel={config.statusFeed?.publishedLabel || 'Published'}
                         feedLabel={config.statusFeed?.label}

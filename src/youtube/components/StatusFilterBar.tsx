@@ -81,14 +81,9 @@ export const StatusFilterBar: FC<StatusFilterBarProps> = ({
             role='group'
             aria-label={feedLabel || 'Status filter'}
         >
-            {floating && feedLabel && (
-                <span className='yt-status-filter-title'>{feedLabel}</span>
-            )}
-
             {options.map(option => {
                 const isActive = value === option.id;
-                const showCount = typeof option.count === 'number'
-                    && (option.id !== 'all' || !compact);
+                const showCount = typeof option.count === 'number';
 
                 return (
                     <button

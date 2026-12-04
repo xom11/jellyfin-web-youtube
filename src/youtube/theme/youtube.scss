@@ -104,21 +104,24 @@
 
 .yt-status-filter-bar--floating {
     position: fixed;
-    right: 1.25rem;
-    bottom: 5.25rem;
-    z-index: 900;
-    padding: 0.45rem 0.6rem;
-    border-radius: 14px;
-    background-color: rgba(24, 24, 24, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    left: 50%;
+    bottom: max(16px, env(safe-area-inset-bottom, 0));
+    transform: translateX(-50%);
+    z-index: 1200;
+    flex-wrap: nowrap;
+    padding: 0.36rem;
+    border-radius: 999px;
+    background-color: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(12px);
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+    scrollbar-width: none;
 }
 
-.yt-status-filter-title {
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #aaa;
-    padding: 0 0.25rem;
+body.jf-yt-float-visible .padded-bottom-page {
+    padding-bottom: 84px !important;
 }
 
 .yt-status-filter-chip {
@@ -152,15 +155,15 @@
     }
 
     &.yt-status-filter-chip--published.is-active {
-        background-color: rgba(16, 185, 129, 0.22);
-        border-color: rgba(16, 185, 129, 0.65);
-        color: #6ee7b7;
+        background-color: rgba(239, 68, 68, 0.22);
+        border-color: rgba(248, 113, 113, 0.6);
+        color: #fecaca;
     }
 
     &.yt-status-filter-chip--unpublished.is-active {
-        background-color: rgba(255, 0, 51, 0.2);
-        border-color: rgba(255, 0, 51, 0.58);
-        color: #fda4af;
+        background-color: rgba(245, 158, 11, 0.2);
+        border-color: rgba(251, 191, 36, 0.58);
+        color: #fde68a;
     }
 }
 
@@ -188,6 +191,25 @@
 .card[data-yt-progress="1"] .cardScalable .itemProgressBar,
 .card[data-yt-progress="1"] .cardScalable .itemLinearProgress {
     display: none !important;
+}
+
+/* Hide top-right watched checkmarks and redundant videocam badges on non-folder cards via CSS only
+   so .playedIndicator stays in the DOM for the :has(.playedIndicator) fallback progress bar. */
+.card:not([data-isfolder="true"]) .playedIndicator,
+.card:not([data-isfolder="true"]) .videoIndicator {
+    display: none !important;
+}
+
+.card:not([data-isfolder="true"]):not([data-yt-progress="1"]):has(.playedIndicator):not(:has(.itemProgressBar)) .cardImageContainer::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    height: 3px;
+    background-color: #f03;
+    pointer-events: none;
 }
 
 .jf-yt-progress {
@@ -237,13 +259,16 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background-color: rgba(16, 185, 129, 0.92);
-    color: #062217;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    width: 1.85rem;
+    height: 1.32rem;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.68));
     pointer-events: auto;
+
+    svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
 }
 
 /* Video OSD YouTube red scrubber bar */
@@ -276,13 +301,4 @@
 
 #videoOsdPage .sliderMarker.watched {
     background-color: #f03;
-}
-
-@media (max-width: 600px) {
-    .yt-status-filter-bar--floating {
-        right: 0.75rem;
-        left: 0.75rem;
-        bottom: 4.5rem;
-        justify-content: center;
-    }
 }

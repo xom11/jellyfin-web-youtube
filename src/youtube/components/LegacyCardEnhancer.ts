@@ -241,6 +241,62 @@ function syncCardProgressBar(card: Element, pct: number): void {
     scalable.appendChild(bar);
 }
 
+function createYouTubeBadgeSvg(): SVGSVGElement {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 17');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const rect = document.createElementNS(svgNs, 'rect');
+    rect.setAttribute('width', '24');
+    rect.setAttribute('height', '17');
+    rect.setAttribute('rx', '4.2');
+    rect.setAttribute('fill', '#ff0033');
+
+    const path = document.createElementNS(svgNs, 'path');
+    path.setAttribute('d', 'M9.8 12.2V4.8L16 8.5l-6.2 3.7z');
+    path.setAttribute('fill', '#ffffff');
+
+    svg.appendChild(rect);
+    svg.appendChild(path);
+    return svg;
+}
+
+function sync4kBadge(container: HTMLElement, is4K: boolean): void {
+    const existing = container.querySelector('.jf-yt-card-badge-4k') as HTMLElement | null;
+    if (!is4K) {
+        existing?.remove();
+        return;
+    }
+    if (!existing) {
+        const badge = document.createElement('span');
+        badge.className = 'jf-yt-card-badge-4k';
+        badge.textContent = '4K';
+        container.appendChild(badge);
+    }
+}
+
+function syncStatusBadge(
+    container: HTMLElement,
+    statusEntry: StatusFeedEntry | null,
+    publishedLabel?: string
+): void {
+    let badgeStatus = container.querySelector('.jf-yt-card-badge-status') as HTMLElement | null;
+    if (!statusEntry) {
+        badgeStatus?.remove();
+        return;
+    }
+    const tooltip = formatStatusTooltip(statusEntry, publishedLabel);
+    if (!badgeStatus) {
+        badgeStatus = document.createElement('span');
+        badgeStatus.className = 'jf-yt-card-badge-status';
+        badgeStatus.appendChild(createYouTubeBadgeSvg());
+        container.insertBefore(badgeStatus, container.firstChild);
+    }
+    badgeStatus.title = tooltip;
+    badgeStatus.setAttribute('aria-label', tooltip);
+}
+
 function syncCardBadges(
     card: Element,
     is4K: boolean,
@@ -255,9 +311,7 @@ function syncCardBadges(
     let container = scalable.querySelector('.jf-yt-card-badges') as HTMLElement | null;
 
     if (!is4K && !statusEntry) {
-        if (container) {
-            container.remove();
-        }
+        container?.remove();
         return;
     }
 
@@ -267,42 +321,8 @@ function syncCardBadges(
         scalable.appendChild(container);
     }
 
-    let badge4k = container.querySelector('.jf-yt-card-badge-4k') as HTMLElement | null;
-    if (is4K) {
-        if (!badge4k) {
-            badge4k = document.createElement('span');
-            badge4k.className = 'jf-yt-card-badge-4k';
-            badge4k.textContent = '4K';
-            container.appendChild(badge4k);
-        }
-    } else if (badge4k) {
-        badge4k.remove();
-    }
-
-    let badgeStatus = container.querySelector('.jf-yt-card-badge-status') as HTMLElement | null;
-    if (statusEntry) {
-        const tooltip = formatStatusTooltip(statusEntry, publishedLabel);
-        if (!badgeStatus) {
-            badgeStatus = document.createElement('span');
-            badgeStatus.className = 'jf-yt-card-badge-status';
-            const svgNs = 'http://www.w3.org/2000/svg';
-            const svg = document.createElementNS(svgNs, 'svg');
-            svg.setAttribute('viewBox', '0 0 24 24');
-            svg.setAttribute('width', '12');
-            svg.setAttribute('height', '12');
-            svg.setAttribute('fill', 'currentColor');
-            svg.setAttribute('aria-hidden', 'true');
-            const path = document.createElementNS(svgNs, 'path');
-            path.setAttribute('d', 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z');
-            svg.appendChild(path);
-            badgeStatus.appendChild(svg);
-            container.appendChild(badgeStatus);
-        }
-        badgeStatus.title = tooltip;
-        badgeStatus.setAttribute('aria-label', tooltip);
-    } else if (badgeStatus) {
-        badgeStatus.remove();
-    }
+    sync4kBadge(container, is4K);
+    syncStatusBadge(container, statusEntry, publishedLabel);
 }
 
 function handleFloatingFilterChange(next: StatusFilterValue): void {
@@ -312,6 +332,7 @@ function handleFloatingFilterChange(next: StatusFilterValue): void {
 }
 
 function unmountFloatingStatusBar(): void {
+    document.body?.classList.remove('jf-yt-float-visible');
     if (floatingRoot) {
         floatingRoot.unmount();
         floatingRoot = null;
@@ -337,8 +358,11 @@ function syncFloatingStatusBar(
         return;
     }
 
+    document.body?.classList.add('jf-yt-float-visible');
+
     if (!floatingContainer || !document.body.contains(floatingContainer)) {
         unmountFloatingStatusBar();
+        document.body?.classList.add('jf-yt-float-visible');
         floatingContainer = document.createElement('div');
         floatingContainer.id = FLOATING_BAR_ID;
         document.body.appendChild(floatingContainer);
@@ -346,6 +370,7 @@ function syncFloatingStatusBar(
     }
 
     if (floatingRoot) {
+        const defaultAllLabel = document.documentElement.lang?.toLowerCase().startsWith('vi') ? 'Tất cả' : 'All';
         floatingRoot.render(
             React.createElement(StatusFilterBar, {
                 value: activeFilter,
@@ -355,6 +380,7 @@ function syncFloatingStatusBar(
                     published: publishedCount,
                     unpublished: unpublishedCount
                 },
+                allLabel: currentConfig.statusFeed?.allLabel || defaultAllLabel,
                 unpublishedLabel: currentConfig.statusFeed?.unpublishedLabel || 'Unpublished',
                 publishedLabel: currentConfig.statusFeed?.publishedLabel || 'Published',
                 feedLabel: currentConfig.statusFeed?.label,

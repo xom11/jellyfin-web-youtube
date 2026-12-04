@@ -162,7 +162,7 @@ body.jf-mini-active .padded-bottom-page {
 }
 
 @media (max-width: 900px) {
-    body.jf-mini-active .jf-yt-float-bar {
+    body.jf-mini-active .yt-status-filter-bar--floating {
         left: 12px;
         transform: none;
         max-width: calc(100vw - min(52vw, 224px) - 36px);

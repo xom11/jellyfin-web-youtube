@@ -17,7 +17,7 @@
 .jf-hl-top-filter {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     margin-bottom: -0.75rem;
 }
 
@@ -174,12 +174,22 @@
 .jf-hl-topic-yt-pill {
     display: inline-flex;
     align-items: center;
-    padding: 0.08rem 0.38rem;
-    border-radius: 4px;
-    background-color: rgba(16, 185, 129, 0.2);
-    color: #6ee7b7;
-    font-size: 0.6875rem;
-    font-weight: 600;
+    gap: 0.26rem;
+    padding: 0.08rem 0.44rem;
+    border-radius: 999px;
+    background-color: rgba(239, 68, 68, 0.2);
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    color: #fca5a5;
+    font-size: 0.72rem;
+    font-weight: 700;
+    flex-shrink: 0;
+
+    svg {
+        display: block;
+        width: 0.85rem;
+        height: 0.62rem;
+        flex-shrink: 0;
+    }
 }
 
 .jf-hl-folder-icon {
@@ -302,12 +312,16 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background-color: rgba(16, 185, 129, 0.92);
-    color: #062217;
+    width: 1.85rem;
+    height: 1.32rem;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.68));
     pointer-events: auto;
+
+    svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
 }
 
 .jf-hl-duration {
