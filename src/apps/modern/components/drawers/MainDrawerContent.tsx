@@ -18,6 +18,7 @@ import { useApi } from 'hooks/useApi';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
 import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
+import { ShortsNavIcon } from 'youtube/components/ShortsGlyph';
 import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
@@ -43,6 +44,9 @@ const MainDrawerContent = () => {
     }, [ userViewsData, ytConfig ]);
 
     const isHomeSelected = location.pathname === '/home' && (!location.search || location.search === '?tab=0');
+    const isShortsEnabled = ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
+    const isShortsSelected = location.pathname === '/shorts';
+    const shortsLabel = ytConfig.shorts?.label || 'Shorts';
 
     return (
         <>
@@ -59,6 +63,18 @@ const MainDrawerContent = () => {
                         <ListItemText primary={globalize.translate('Home')} />
                     </ListItemLink>
                 </ListItem>
+                {isShortsEnabled && (
+                    <ListItem disablePadding>
+                        <ListItemLink to='/shorts' selected={isShortsSelected}>
+                            <ListItemIcon>
+                                <span className='jf-lib-icon-glyph' style={{ color: '#ff0033' }}>
+                                    <ShortsNavIcon size={20} />
+                                </span>
+                            </ListItemIcon>
+                            <ListItemText primary={shortsLabel} />
+                        </ListItemLink>
+                    </ListItem>
+                )}
                 <ListItem disablePadding>
                     <ListItemLink to='/home?tab=1'>
                         <ListItemIcon>

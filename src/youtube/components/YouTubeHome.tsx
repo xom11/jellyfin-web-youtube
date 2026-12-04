@@ -6,7 +6,6 @@ import { ItemFields } from '@jellyfin/sdk/lib/generated-client/models/item-field
 import { ItemSortBy } from '@jellyfin/sdk/lib/generated-client/models/item-sort-by';
 import { MediaType } from '@jellyfin/sdk/lib/generated-client/models/media-type';
 import { SortOrder } from '@jellyfin/sdk/lib/generated-client/models/sort-order';
-import { getImageApi } from '@jellyfin/sdk/lib/utils/api/image-api';
 import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import classNames from 'classnames';
@@ -33,26 +32,35 @@ import {
 } from '../utils/configMatcher';
 import { formatDurationTicks, formatRelativeDate, getWatchProgress } from '../utils/formatting';
 import { isJellyfinItem4K, normalizeId } from '../utils/platform';
+import {
+    buildShortsQueueWindow,
+    classifyVideosByFormat,
+    isExplicitShortSourceItem,
+    isJellyfinItemShort,
+    mergeAndSortShorts,
+    type VideoFormatFilterValue
+} from '../utils/shorts';
 import { buildLeafTopicEntries, type LeafTopicEntry } from '../utils/topicFolders';
+import {
+    FEED_ITEM_FIELDS,
+    getCardThumbnailUrl,
+    getStatusForPath,
+    isVietnameseLocale,
+    type VideoStatusState
+} from '../utils/videoFeed';
 
+import { FormatFilterBar } from './FormatFilterBar';
 import { renderLibraryGlyph } from './LibraryBrandIcon';
+import { ShortsLogoSvg, YouTubeLogoSvg } from './ShortsGlyph';
 import { StatusFilterBar, type StatusFilterValue } from './StatusFilterBar';
 import './YouTubeHome.scss';
 
 const SESSION_STATUS_KEY = 'jfYtHomeStatusFilter';
+const SESSION_FORMAT_KEY = 'jfYtHomeFormatFilter';
 const FLAT_GRID_LIMIT = 8;
 const STRIP_DISPLAY_LIMIT = 12;
+const SHORTS_SHELF_LIMIT = 14;
 const SKELETON_IDS = ['sk-1', 'sk-2', 'sk-3', 'sk-4', 'sk-5', 'sk-6'];
-
-const FEED_ITEM_FIELDS: ItemFields[] = [
-    ItemFields.Path,
-    ItemFields.DateCreated,
-    ItemFields.Width,
-    ItemFields.Height,
-    ItemFields.PrimaryImageAspectRatio,
-    ItemFields.MediaSourceCount,
-    ItemFields.ParentId
-];
 
 interface VisibleLibraryEntry {
     lib: BaseItemDto;
@@ -69,14 +77,13 @@ interface LibrarySectionData {
     totalCount: number;
 }
 
-type VideoStatusState = 'published' | 'unpublished' | null;
-
 interface EnrichedVideoEntry {
     item: BaseItemDto;
     lib: BaseItemDto;
     appearance: ResolvedLibraryAppearance;
     statusInfo: StatusFeedEntry | null;
     statusState: VideoStatusState;
+    isShort: boolean;
 }
 
 interface SectionRenderItem {
@@ -104,12 +111,23 @@ function writeStatusFilter(value: StatusFilterValue): void {
     }
 }
 
-function isVietnameseLocale(): boolean {
+function readInitialFormatFilter(): VideoFormatFilterValue {
     try {
-        const loc = globalize.getCurrentLocale?.() || document.documentElement.lang || '';
-        return loc.toLowerCase().startsWith('vi');
+        const raw = window.sessionStorage.getItem(SESSION_FORMAT_KEY) || 'all';
+        if (raw === 'long' || raw === 'short' || raw === 'all') {
+            return raw;
+        }
+        return 'all';
     } catch {
-        return false;
+        return 'all';
+    }
+}
+
+function writeFormatFilter(value: VideoFormatFilterValue): void {
+    try {
+        window.sessionStorage.setItem(SESSION_FORMAT_KEY, value);
+    } catch {
+        // Ignore restricted storage
     }
 }
 
@@ -118,77 +136,6 @@ function getCategoryStyle(appearance: ResolvedLibraryAppearance): React.CSSPrope
         ['--jf-hl-color' as string]: appearance.color,
         ['--jf-hl-rgb' as string]: appearance.rgb,
         ['--jf-hl-strong' as string]: appearance.strongColor
-    };
-}
-
-function getCardThumbnailUrl(
-    api: ReturnType<typeof useApi>['api'],
-    item: BaseItemDto
-): string | undefined {
-    if (!api || !item.Id) {
-        return undefined;
-    }
-
-    const imageApi = getImageApi(api);
-
-    if (item.ImageTags?.Primary) {
-        return imageApi.getItemImageUrl(item, ImageType.Primary, {
-            fillWidth: 640,
-            quality: 90
-        });
-    }
-
-    if (item.ImageTags?.Thumb) {
-        return imageApi.getItemImageUrl(item, ImageType.Thumb, {
-            fillWidth: 640,
-            quality: 90
-        });
-    }
-
-    if (item.BackdropImageTags && item.BackdropImageTags.length > 0) {
-        return imageApi.getItemImageUrlById(item.Id, ImageType.Backdrop, {
-            fillWidth: 640,
-            quality: 90,
-            tag: item.BackdropImageTags[0]
-        });
-    }
-
-    if (item.ParentThumbItemId && item.ParentThumbImageTag) {
-        return imageApi.getItemImageUrlById(item.ParentThumbItemId, ImageType.Thumb, {
-            fillWidth: 640,
-            quality: 90,
-            tag: item.ParentThumbImageTag
-        });
-    }
-
-    if (item.ParentBackdropItemId && item.ParentBackdropImageTags && item.ParentBackdropImageTags.length > 0) {
-        return imageApi.getItemImageUrlById(item.ParentBackdropItemId, ImageType.Backdrop, {
-            fillWidth: 640,
-            quality: 90,
-            tag: item.ParentBackdropImageTags[0]
-        });
-    }
-
-    return undefined;
-}
-
-function getStatusForPath(
-    rawPath: string | null | undefined,
-    isStatusFeedActive: boolean,
-    config: ReturnType<typeof useYouTubeConfig>,
-    statusFeed: ReturnType<typeof useStatusFeed>
-): { statusInfo: StatusFeedEntry | null; statusState: VideoStatusState } {
-    if (!isStatusFeedActive) {
-        return { statusInfo: null, statusState: null };
-    }
-    const key = matchStatusKey(rawPath, config.statusFeed?.keyRules);
-    if (!key) {
-        return { statusInfo: null, statusState: null };
-    }
-    const info = getItemStatusInfo(rawPath, config, statusFeed);
-    return {
-        statusInfo: info,
-        statusState: info ? 'published' : 'unpublished'
     };
 }
 
@@ -231,10 +178,16 @@ function addItemsToMap(map: Map<string, BaseItemDto>, items: BaseItemDto[]): voi
 
 function collectKnownItems(
     resumeEntries: EnrichedVideoEntry[],
-    sections: SectionRenderItem[]
+    sections: SectionRenderItem[],
+    extraShortEntries: EnrichedVideoEntry[]
 ): Map<string, BaseItemDto> {
     const map = new Map<string, BaseItemDto>();
     for (const entry of resumeEntries) {
+        if (entry.item.Id) {
+            map.set(entry.item.Id, entry.item);
+        }
+    }
+    for (const entry of extraShortEntries) {
         if (entry.item.Id) {
             map.set(entry.item.Id, entry.item);
         }
@@ -250,12 +203,237 @@ function collectKnownItems(
     return map;
 }
 
-const YouTubeLogoSvg: FC = () => (
-    <svg viewBox='0 0 24 17' aria-hidden='true'>
-        <rect width='24' height='17' rx='4.2' fill='#ff0033' />
-        <path d='M9.8 12.2V4.8L16 8.5l-6.2 3.7z' fill='#ffffff' />
-    </svg>
-);
+function collectExtraShortsLibraries(
+    userItems: BaseItemDto[],
+    visibleLibraries: VisibleLibraryEntry[],
+    config: ReturnType<typeof useYouTubeConfig>
+): VisibleLibraryEntry[] {
+    if (config.shorts?.enabled === false) {
+        return [];
+    }
+    const visibleSet = new Set(visibleLibraries.map(e => normalizeId(e.lib.Id)));
+    const sourceIds = config.shorts?.sourceLibraryIds || [];
+    const result: VisibleLibraryEntry[] = [];
+
+    userItems.forEach((lib, idx) => {
+        if (!lib.Id || lib.CollectionType === CollectionType.Playlists) {
+            return;
+        }
+        const norm = normalizeId(lib.Id);
+        if (visibleSet.has(norm) || sourceIds.indexOf(norm) === -1) {
+            return;
+        }
+        result.push({
+            lib,
+            appearance: resolveLibraryAppearance(lib, config, idx),
+            isPlaylists: false
+        });
+    });
+
+    return result;
+}
+
+function addSectionShortsToCollector(
+    sec: SectionRenderItem,
+    entryByNormId: Map<string, EnrichedVideoEntry>,
+    lists: BaseItemDto[][],
+    buildEntry: (item: BaseItemDto, libEntry: VisibleLibraryEntry, forceShort?: boolean) => EnrichedVideoEntry
+): void {
+    if (sec.entry.isPlaylists || !sec.data) {
+        return;
+    }
+    const shortsInLib = sec.data.allVideos.filter(v => isJellyfinItemShort(v));
+    if (shortsInLib.length === 0) {
+        return;
+    }
+    for (const v of shortsInLib) {
+        const norm = normalizeId(v.Id);
+        if (norm) {
+            entryByNormId.set(norm, buildEntry(v, sec.entry, true));
+        }
+    }
+    lists.push(shortsInLib);
+}
+
+function computeAggregatedShorts(
+    librarySections: SectionRenderItem[],
+    extraShortEntries: EnrichedVideoEntry[],
+    buildEntry: (item: BaseItemDto, libEntry: VisibleLibraryEntry, forceShort?: boolean) => EnrichedVideoEntry,
+    enabled: boolean
+): EnrichedVideoEntry[] {
+    if (!enabled) {
+        return [];
+    }
+    const entryByNormId = new Map<string, EnrichedVideoEntry>();
+    const lists: BaseItemDto[][] = [];
+
+    for (const sec of librarySections) {
+        addSectionShortsToCollector(sec, entryByNormId, lists, buildEntry);
+    }
+
+    if (extraShortEntries.length > 0) {
+        const extraItems: BaseItemDto[] = [];
+        for (const e of extraShortEntries) {
+            const norm = normalizeId(e.item.Id);
+            if (norm) {
+                entryByNormId.set(norm, e);
+            }
+            extraItems.push(e.item);
+        }
+        lists.push(extraItems);
+    }
+
+    return mergeAndSortShorts(lists)
+        .map(item => entryByNormId.get(normalizeId(item.Id)))
+        .filter((entry): entry is EnrichedVideoEntry => Boolean(entry));
+}
+
+function claimUniqueId(seenIds: Set<string>, id: string | null | undefined): boolean {
+    const norm = normalizeId(id);
+    if (!norm) {
+        return true;
+    }
+    if (seenIds.has(norm)) {
+        return false;
+    }
+    seenIds.add(norm);
+    return true;
+}
+
+function computeFormatCounts(
+    librarySections: SectionRenderItem[],
+    extraShortEntries: EnrichedVideoEntry[]
+): { all: number; long: number; short: number } {
+    const seenIds = new Set<string>();
+    let longCount = 0;
+    let shortCount = 0;
+
+    for (const sec of librarySections) {
+        if (sec.entry.isPlaylists || !sec.data) {
+            continue;
+        }
+        for (const video of sec.data.allVideos) {
+            if (!claimUniqueId(seenIds, video.Id)) {
+                continue;
+            }
+            if (isJellyfinItemShort(video)) {
+                shortCount++;
+            } else {
+                longCount++;
+            }
+        }
+    }
+
+    for (const extra of extraShortEntries) {
+        if (claimUniqueId(seenIds, extra.item.Id)) {
+            shortCount++;
+        }
+    }
+
+    return {
+        all: longCount + shortCount,
+        long: longCount,
+        short: shortCount
+    };
+}
+
+function resolveHomeCardPlayPayload(
+    item: BaseItemDto,
+    queueScope: string | undefined,
+    queueIndex: number,
+    filteredAggregatedShorts: EnrichedVideoEntry[],
+    libraryShortsQueues: Map<string, BaseItemDto[]>
+): { items: BaseItemDto[]; startIndex?: number; startPositionTicks: number } {
+    if (queueScope === 'home-shorts' && queueIndex >= 0) {
+        const queue = buildShortsQueueWindow(filteredAggregatedShorts.map(e => e.item), queueIndex);
+        if (queue.items.length > 0) {
+            return { items: queue.items, startIndex: queue.startIndex, startPositionTicks: 0 };
+        }
+    }
+
+    const libShorts = queueScope && queueIndex >= 0 ? libraryShortsQueues.get(queueScope) : undefined;
+    if (libShorts && queueIndex < libShorts.length) {
+        const queue = buildShortsQueueWindow(libShorts, queueIndex);
+        return { items: queue.items, startIndex: queue.startIndex, startPositionTicks: 0 };
+    }
+
+    const progress = getWatchProgress(item);
+    if (isJellyfinItemShort(item) && filteredAggregatedShorts.length > 0) {
+        const itemNorm = normalizeId(item.Id);
+        const tail = filteredAggregatedShorts.map(e => e.item).filter(s => normalizeId(s.Id) !== itemNorm);
+        const queue = buildShortsQueueWindow([item, ...tail], 0);
+        return { items: queue.items, startIndex: 0, startPositionTicks: progress.positionTicks };
+    }
+
+    return { items: [item], startPositionTicks: progress.positionTicks };
+}
+
+function computeStatusCounts(
+    librarySections: SectionRenderItem[],
+    extraShortEntries: EnrichedVideoEntry[],
+    formatFilter: VideoFormatFilterValue,
+    isStatusFeedActive: boolean,
+    config: ReturnType<typeof useYouTubeConfig>,
+    statusFeed: ReturnType<typeof useStatusFeed>
+): { all: number; published: number; unpublished: number } {
+    const seenIds = new Set<string>();
+    let all = 0;
+    let published = 0;
+    let unpublished = 0;
+
+    const record = (video: BaseItemDto, isShort: boolean) => {
+        if (formatFilter === 'short' && !isShort) {
+            return;
+        }
+        if (formatFilter === 'long' && isShort) {
+            return;
+        }
+        const norm = normalizeId(video.Id);
+        if (norm) {
+            if (seenIds.has(norm)) {
+                return;
+            }
+            seenIds.add(norm);
+        }
+        const st = getStatusForPath(video.Path, isStatusFeedActive, config, statusFeed);
+        all++;
+        if (st.statusState === 'published') {
+            published++;
+        } else if (st.statusState === 'unpublished') {
+            unpublished++;
+        }
+    };
+
+    for (const sec of librarySections) {
+        if (sec.entry.isPlaylists || !sec.data) {
+            continue;
+        }
+        for (const video of sec.data.allVideos) {
+            record(video, isJellyfinItemShort(video));
+        }
+    }
+
+    for (const extra of extraShortEntries) {
+        record(extra.item, true);
+    }
+
+    return { all, published, unpublished };
+}
+
+function buildFlatCountText(
+    longCount: number,
+    shortCount: number,
+    totalCount: number,
+    hasActiveFilter: boolean
+): string {
+    if (longCount > 0 && shortCount > 0) {
+        return `${longCount} video \u00b7 ${shortCount} Shorts`;
+    }
+    if (shortCount > 0) {
+        return `${shortCount} Shorts`;
+    }
+    return hasActiveFilter ? `${longCount} video` : `${totalCount} video`;
+}
 
 interface HomeVideoCardProps {
     entry: EnrichedVideoEntry;
@@ -265,6 +443,9 @@ interface HomeVideoCardProps {
     onPlay: (event: React.MouseEvent<HTMLAnchorElement>) => void;
     onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
     compact?: boolean;
+    variant?: 'video' | 'short';
+    queueScope?: string;
+    queueIndex?: number;
 }
 
 const HomeVideoCard: FC<HomeVideoCardProps> = ({
@@ -274,27 +455,49 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
     publishedLabel,
     onPlay,
     onContextMenu,
-    compact = false
+    compact = false,
+    variant = 'video',
+    queueScope,
+    queueIndex
 }) => {
-    const { item, appearance, statusInfo } = entry;
+    const { item, appearance, statusInfo, isShort } = entry;
     const itemId = item.Id || '';
     const serverId = item.ServerId || defaultServerId;
     const detailsUrl = appRouter.getRouteUrl(item, { serverId });
-    const thumbUrl = getCardThumbnailUrl(api, item);
+    const thumbUrl = getCardThumbnailUrl(api, item, variant === 'short' ? 480 : 640);
     const durationLabel = formatDurationTicks(item.RunTimeTicks);
     const progress = getWatchProgress(item);
     const is4K = isJellyfinItem4K(item);
     const relativeDate = formatRelativeDate(item.DateCreated || item.PremiereDate);
     const subtitle = relativeDate ? `${appearance.label} \u00b7 ${relativeDate}` : appearance.label;
     const statusTooltip = statusInfo ? formatStatusTooltip(statusInfo, publishedLabel) : '';
+    const isShortCard = variant === 'short';
+    const isPortraitInWide = !isShortCard && isShort;
 
     return (
-        <article className={classNames('jf-hl-video-card', { 'jf-hl-video-card--strip': compact })}>
+        <article
+            className={classNames(
+                'jf-hl-video-card',
+                {
+                    'jf-hl-video-card--strip': compact && !isShortCard,
+                    'jf-hl-short-card': isShortCard,
+                    'jf-hl-short-card--strip': compact && isShortCard
+                }
+            )}
+        >
             <a
                 href={detailsUrl}
                 data-item-id={itemId}
+                data-queue-scope={queueScope}
+                data-queue-index={typeof queueIndex === 'number' ? String(queueIndex) : undefined}
                 onClick={onPlay}
-                className='jf-hl-thumb-link'
+                className={classNames(
+                    'jf-hl-thumb-link',
+                    {
+                        'jf-hl-thumb-link--short': isShortCard,
+                        'jf-hl-thumb-link--portrait-in-wide': isPortraitInWide
+                    }
+                )}
                 aria-label={item.Name || 'Play video'}
             >
                 {thumbUrl ? (
@@ -307,7 +510,11 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
                     />
                 ) : (
                     <div className='jf-hl-thumb-placeholder' style={getCategoryStyle(appearance)}>
-                        {renderLibraryGlyph(appearance.icon, entry.lib.CollectionType, 28)}
+                        {isShortCard ? (
+                            <ShortsLogoSvg size={28} />
+                        ) : (
+                            renderLibraryGlyph(appearance.icon, entry.lib.CollectionType, 28)
+                        )}
                     </div>
                 )}
 
@@ -320,6 +527,19 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
                         )}
                         {is4K && <span className='jf-hl-4k-tag'>4K</span>}
                     </div>
+                )}
+
+                {isShortCard && (
+                    <span className='jf-hl-short-pill' aria-hidden='true'>
+                        <ShortsLogoSvg size={13} />
+                    </span>
+                )}
+
+                {isPortraitInWide && (
+                    <span className='jf-hl-short-badge'>
+                        <ShortsLogoSvg size={12} />
+                        <span>SHORTS</span>
+                    </span>
                 )}
 
                 {durationLabel && <span className='jf-hl-duration'>{durationLabel}</span>}
@@ -336,6 +556,8 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
                     <a
                         href={detailsUrl}
                         data-item-id={itemId}
+                        data-queue-scope={queueScope}
+                        data-queue-index={typeof queueIndex === 'number' ? String(queueIndex) : undefined}
                         onClick={onPlay}
                         className='jf-hl-video-title'
                         title={item.Name || undefined}
@@ -485,6 +707,32 @@ async function fetchSingleLibrarySection(
     };
 }
 
+async function fetchExtraShortsLibrary(
+    api: NonNullable<ReturnType<typeof useApi>['api']>,
+    userId: string,
+    libId: string,
+    signal: AbortSignal
+): Promise<BaseItemDto[]> {
+    const res = await getLibraryApi(api).getItems({
+        userId,
+        parentId: libId,
+        recursive: true,
+        includeItemTypes: [
+            BaseItemKind.Video,
+            BaseItemKind.Movie,
+            BaseItemKind.Episode
+        ],
+        sortBy: [ItemSortBy.DateCreated, ItemSortBy.SortName],
+        sortOrder: [SortOrder.Descending],
+        fields: FEED_ITEM_FIELDS,
+        enableImageTypes: [ImageType.Primary, ImageType.Thumb, ImageType.Backdrop],
+        imageTypeLimit: 1,
+        enableUserData: true,
+        limit: 250
+    }, { signal });
+    return (res.data.Items || []).filter(item => isExplicitShortSourceItem(item));
+}
+
 type ResumeCardProps = React.ComponentProps<typeof HomeVideoCard>;
 
 interface HomeResumeSectionProps {
@@ -501,6 +749,12 @@ const RESUME_SECTION_STYLE = {
     ['--jf-hl-color' as string]: '#ff4e45',
     ['--jf-hl-rgb' as string]: '255, 0, 51',
     ['--jf-hl-strong' as string]: '#ff6b63'
+};
+
+const SHORTS_SECTION_STYLE = {
+    ['--jf-hl-color' as string]: '#ff0033',
+    ['--jf-hl-rgb' as string]: '255, 0, 51',
+    ['--jf-hl-strong' as string]: '#ff6b6b'
 };
 
 function shouldShowResumeSection(entryCount: number, statusFilter: StatusFilterValue): boolean {
@@ -547,12 +801,994 @@ const HomeResumeSection: FC<HomeResumeSectionProps> = ({
     </section>
 );
 
+interface SectionHeaderProps {
+    label: string;
+    appearance: ResolvedLibraryAppearance;
+    collectionType: string | null | undefined;
+    href: string;
+    countText: string;
+}
+
+const SectionHeader: FC<SectionHeaderProps> = ({
+    label,
+    appearance,
+    collectionType,
+    href,
+    countText
+}) => (
+    <div className='jf-hl-head'>
+        <a href={href} className='jf-hl-title-link'>
+            <span className='jf-hl-badge'>
+                {renderLibraryGlyph(appearance.icon, collectionType, 18)}
+            </span>
+            <h2 className='jf-hl-title'>{label}</h2>
+            {countText && <span className='jf-hl-count'>{countText}</span>}
+            <span className='jf-hl-chevron' aria-hidden='true'>&rarr;</span>
+        </a>
+    </div>
+);
+
+interface AggregatedShortsSectionProps {
+    entries: EnrichedVideoEntry[];
+    shelfLabel: string;
+    viewAllLabel: string;
+    api: ResumeCardProps['api'];
+    defaultServerId: string;
+    publishedLabel?: string;
+    onPlay: ResumeCardProps['onPlay'];
+    onContextMenu: ResumeCardProps['onContextMenu'];
+}
+
+const AggregatedShortsSection: FC<AggregatedShortsSectionProps> = ({
+    entries,
+    shelfLabel,
+    viewAllLabel,
+    api,
+    defaultServerId,
+    publishedLabel,
+    onPlay,
+    onContextMenu
+}) => {
+    const shown = entries.slice(0, SHORTS_SHELF_LIMIT);
+
+    return (
+        <section
+            key='shorts-shelf-section'
+            className='jf-hl-section'
+            style={SHORTS_SECTION_STYLE}
+        >
+            <div className='jf-hl-head'>
+                <a href='#/shorts' className='jf-hl-title-link'>
+                    <span className='jf-hl-badge'>
+                        <ShortsLogoSvg size={18} />
+                    </span>
+                    <h2 className='jf-hl-title'>{shelfLabel}</h2>
+                    <span className='jf-hl-count'>{entries.length} clip</span>
+                    <span className='jf-hl-chevron' aria-hidden='true'>&rarr;</span>
+                </a>
+            </div>
+            <div className='jf-hl-shorts-strip'>
+                {shown.map((ev, idx) => (
+                    <HomeVideoCard
+                        key={`home-short-${ev.item.Id || idx}`}
+                        entry={ev}
+                        api={api}
+                        defaultServerId={defaultServerId}
+                        publishedLabel={publishedLabel}
+                        onPlay={onPlay}
+                        onContextMenu={onContextMenu}
+                        compact
+                        variant='short'
+                        queueScope='home-shorts'
+                        queueIndex={idx}
+                    />
+                ))}
+                {entries.length > SHORTS_SHELF_LIMIT && (
+                    <a href='#/shorts' className='jf-hl-more-card jf-hl-more-card--short'>
+                        <span>{viewAllLabel} {entries.length} Shorts</span>
+                        <span aria-hidden='true'>&rarr;</span>
+                    </a>
+                )}
+            </div>
+        </section>
+    );
+};
+
+interface TopicCardsGridProps {
+    topics: LeafTopicEntry[];
+    libEntry: VisibleLibraryEntry;
+    defaultServerId: string;
+    isStatusFeedActive: boolean;
+    statusFilter: StatusFilterValue;
+    config: ReturnType<typeof useYouTubeConfig>;
+    statusFeed: ReturnType<typeof useStatusFeed>;
+}
+
+const TopicCardsGrid: FC<TopicCardsGridProps> = ({
+    topics,
+    libEntry,
+    defaultServerId,
+    isStatusFeedActive,
+    statusFilter,
+    config,
+    statusFeed
+}) => {
+    const filteredTopics = topics.filter(topic => {
+        if (!isStatusFeedActive || statusFilter === 'all') {
+            return true;
+        }
+        const stats = computeTopicStatusStats(topic, isStatusFeedActive, config, statusFeed);
+        return statusFilter === 'published' ? stats.pub > 0 : stats.unpub > 0;
+    });
+
+    if (filteredTopics.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className='jf-hl-folders'>
+            {filteredTopics.map(topic => {
+                const stats = computeTopicStatusStats(topic, isStatusFeedActive, config, statusFeed);
+                const topicUrl = `#/list?parentId=${topic.id}&serverId=${topic.folder.ServerId || defaultServerId}`;
+                let countLabel = `${stats.total} video`;
+                if (isStatusFeedActive && statusFilter === 'published') {
+                    countLabel = `${stats.pub}/${stats.total} ${config.statusFeed?.publishedLabel || 'published'}`;
+                } else if (isStatusFeedActive && statusFilter === 'unpublished') {
+                    countLabel = `${stats.unpub} ${config.statusFeed?.unpublishedLabel || 'unpublished'}`;
+                }
+
+                return (
+                    <a key={topic.id} href={topicUrl} className='jf-hl-folder-card'>
+                        <div className='jf-hl-folder-meta'>
+                            <span className='jf-hl-eyebrow'>{topic.eyebrow}</span>
+                            <span className='jf-hl-folder-name'>{topic.title}</span>
+                            <div className='jf-hl-sub-row'>
+                                <span className='jf-hl-sub'>{countLabel}</span>
+                                {isStatusFeedActive && stats.pub > 0 && statusFilter === 'all' && (
+                                    <span className='jf-hl-topic-yt-pill'>
+                                        <YouTubeLogoSvg />
+                                        <span>{stats.pub} YT</span>
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                        <span className='jf-hl-folder-icon'>
+                            {renderLibraryGlyph(libEntry.appearance.icon, libEntry.lib.CollectionType, 18)}
+                        </span>
+                    </a>
+                );
+            })}
+        </div>
+    );
+};
+
+interface PlaylistsSectionProps {
+    playlistSection: SectionRenderItem;
+    api: ResumeCardProps['api'];
+    defaultServerId: string;
+    title: string;
+    onContextMenu: ResumeCardProps['onContextMenu'];
+}
+
+const PlaylistsSection: FC<PlaylistsSectionProps> = ({
+    playlistSection,
+    api,
+    defaultServerId,
+    title,
+    onContextMenu
+}) => {
+    const plLib = playlistSection.entry;
+    const playlists = playlistSection.data?.playlists || [];
+    const plUrl = `#/list?parentId=${plLib.lib.Id}&serverId=${plLib.lib.ServerId || defaultServerId}`;
+
+    return (
+        <section
+            key={`section-${plLib.appearance.id}`}
+            className='jf-hl-section'
+            style={getCategoryStyle(plLib.appearance)}
+        >
+            <SectionHeader
+                label={title}
+                appearance={plLib.appearance}
+                collectionType={CollectionType.Playlists}
+                href={plUrl}
+                countText={`${playlists.length}`}
+            />
+            <div className='jf-hl-playlists'>
+                {playlists.map(playlist => {
+                    const plId = playlist.Id || '';
+                    const serverId = playlist.ServerId || defaultServerId;
+                    const url = appRouter.getRouteUrl(playlist, { serverId });
+                    const thumbUrl = getCardThumbnailUrl(api, playlist);
+                    const count = playlist.RecursiveItemCount ?? playlist.ChildCount ?? 0;
+
+                    return (
+                        <article key={plId} className='jf-hl-playlist-card'>
+                            <a href={url} className='jf-hl-thumb-link'>
+                                {thumbUrl ? (
+                                    <img
+                                        src={thumbUrl}
+                                        alt={playlist.Name || ''}
+                                        loading='lazy'
+                                        decoding='async'
+                                        className='jf-hl-thumb-img'
+                                    />
+                                ) : (
+                                    <div className='jf-hl-thumb-placeholder'>
+                                        {renderLibraryGlyph('playlist', CollectionType.Playlists, 28)}
+                                    </div>
+                                )}
+                                <span className='jf-hl-duration'>
+                                    {count > 0 ? `${count} video` : title}
+                                </span>
+                            </a>
+
+                            <div className='jf-hl-video-meta'>
+                                <a href={url} className='jf-hl-video-title' title={playlist.Name || undefined}>
+                                    {playlist.Name || 'Playlist'}
+                                </a>
+                                <button
+                                    type='button'
+                                    data-item-id={plId}
+                                    onClick={onContextMenu}
+                                    className='jf-hl-menu-btn'
+                                    aria-label='More options'
+                                    title='More options'
+                                >
+                                    <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
+                                        <path d='M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z' />
+                                    </svg>
+                                </button>
+                            </div>
+                        </article>
+                    );
+                })}
+            </div>
+        </section>
+    );
+};
+
+type EnrichFn = (
+    item: BaseItemDto,
+    libEntry: VisibleLibraryEntry,
+    forceShort?: boolean
+) => EnrichedVideoEntry;
+
+type StatusFeedData = ReturnType<typeof useStatusFeed>;
+type YouTubeConfigData = ReturnType<typeof useYouTubeConfig>;
+
+function buildVisibleLibraries(
+    items: BaseItemDto[],
+    config: YouTubeConfigData
+): VisibleLibraryEntry[] {
+    return items
+        .filter(lib => Boolean(lib.Id) && !isLibraryHidden(lib.Id, config))
+        .map((lib, idx) => ({
+            lib,
+            appearance: resolveLibraryAppearance(lib, config, idx),
+            isPlaylists: lib.CollectionType === CollectionType.Playlists,
+            idx
+        }))
+        .sort((a, b) => (
+            a.appearance.order !== b.appearance.order ?
+                a.appearance.order - b.appearance.order :
+                a.idx - b.idx
+        ))
+        .map(entry => ({
+            lib: entry.lib,
+            appearance: entry.appearance,
+            isPlaylists: entry.isPlaylists
+        }));
+}
+
+function buildNormalizedIdSet(ids: Iterable<string | null | undefined>): Set<string> {
+    const set = new Set<string>();
+    for (const id of ids) {
+        const norm = normalizeId(id);
+        if (norm) {
+            set.add(norm);
+        }
+    }
+    return set;
+}
+
+function buildLibByIdMap(
+    visibleLibraries: VisibleLibraryEntry[],
+    extraShortsLibraries: VisibleLibraryEntry[]
+): Map<string, VisibleLibraryEntry> {
+    const map = new Map<string, VisibleLibraryEntry>();
+    for (const entry of [...visibleLibraries, ...extraShortsLibraries]) {
+        if (entry.lib.Id) {
+            map.set(normalizeId(entry.lib.Id), entry);
+        }
+    }
+    return map;
+}
+
+function buildExtraShortEntries(
+    extraShortsLibraries: VisibleLibraryEntry[],
+    extraShortsItems: (BaseItemDto[] | undefined)[],
+    buildEnrichedEntry: EnrichFn
+): EnrichedVideoEntry[] {
+    const result: EnrichedVideoEntry[] = [];
+    extraShortsLibraries.forEach((libEntry, idx) => {
+        for (const item of extraShortsItems[idx] || []) {
+            result.push(buildEnrichedEntry(item, libEntry, true));
+        }
+    });
+    return result;
+}
+
+function buildResumeEntries(params: {
+    rawItems: BaseItemDto[];
+    hiddenSet: Set<string>;
+    extraShortsIdSet: Set<string>;
+    libByIdMap: Map<string, VisibleLibraryEntry>;
+    fallbackLibEntry: VisibleLibraryEntry | undefined;
+    buildEnrichedEntry: EnrichFn;
+    matchesFormat: (isShort: boolean) => boolean;
+}): EnrichedVideoEntry[] {
+    const {
+        rawItems,
+        hiddenSet,
+        extraShortsIdSet,
+        libByIdMap,
+        fallbackLibEntry,
+        buildEnrichedEntry,
+        matchesFormat
+    } = params;
+    const result: EnrichedVideoEntry[] = [];
+
+    for (const item of rawItems) {
+        const parentNorm = normalizeId(item.ParentId);
+        const isAllowedHiddenShort = Boolean(parentNorm && extraShortsIdSet.has(parentNorm));
+        if (parentNorm && hiddenSet.has(parentNorm) && !isAllowedHiddenShort) {
+            continue;
+        }
+        const matchedLib = (parentNorm && libByIdMap.get(parentNorm)) || fallbackLibEntry;
+        if (!matchedLib) {
+            continue;
+        }
+        const entry = buildEnrichedEntry(item, matchedLib);
+        if (matchesFormat(entry.isShort)) {
+            result.push(entry);
+        }
+    }
+
+    return result;
+}
+
+function buildLibraryShortsQueues(params: {
+    librarySections: SectionRenderItem[];
+    isStatusFeedActive: boolean;
+    config: YouTubeConfigData;
+    statusFeed: StatusFeedData;
+    matchesStatus: (state: VideoStatusState) => boolean;
+}): Map<string, BaseItemDto[]> {
+    const { librarySections, isStatusFeedActive, config, statusFeed, matchesStatus } = params;
+    const map = new Map<string, BaseItemDto[]>();
+
+    for (const sec of librarySections) {
+        if (sec.entry.isPlaylists || !sec.data) {
+            continue;
+        }
+        const shorts = sec.data.allVideos.filter(v => {
+            if (!isJellyfinItemShort(v)) {
+                return false;
+            }
+            const st = getStatusForPath(v.Path, isStatusFeedActive, config, statusFeed);
+            return matchesStatus(st.statusState);
+        });
+        if (shorts.length > 0) {
+            map.set(`lib-${sec.entry.appearance.id}`, shorts);
+        }
+    }
+
+    return map;
+}
+
+function sectionHasMatchingShorts(
+    data: LibrarySectionData,
+    entry: VisibleLibraryEntry,
+    buildEnrichedEntry: EnrichFn,
+    matchesStatus: (state: VideoStatusState) => boolean
+): boolean {
+    const { shortVideos } = classifyVideosByFormat(data.allVideos);
+    return shortVideos
+        .map(v => buildEnrichedEntry(v, entry, true))
+        .some(ev => matchesStatus(ev.statusState));
+}
+
+function sectionHasMatchingTopics(
+    topics: LeafTopicEntry[],
+    isStatusFeedActive: boolean,
+    statusFilter: StatusFilterValue,
+    config: YouTubeConfigData,
+    statusFeed: StatusFeedData
+): boolean {
+    return topics.some(topic => {
+        if (!isStatusFeedActive || statusFilter === 'all') {
+            return true;
+        }
+        const stats = computeTopicStatusStats(topic, isStatusFeedActive, config, statusFeed);
+        return statusFilter === 'published' ? stats.pub > 0 : stats.unpub > 0;
+    });
+}
+
+interface HomeTopFiltersProps {
+    hasBothFormats: boolean;
+    showStatusBar: boolean;
+    formatFilter: VideoFormatFilterValue;
+    statusFilter: StatusFilterValue;
+    formatCounts: { all: number; long: number; short: number };
+    statusCounts: { all: number; unpublished: number; published: number };
+    config: YouTubeConfigData;
+    isVi: boolean;
+    onFormatChange: (nextFilter: VideoFormatFilterValue) => void;
+    onStatusChange: (nextFilter: StatusFilterValue) => void;
+}
+
+const HomeTopFilters: FC<HomeTopFiltersProps> = ({
+    hasBothFormats,
+    showStatusBar,
+    formatFilter,
+    statusFilter,
+    formatCounts,
+    statusCounts,
+    config,
+    isVi,
+    onFormatChange,
+    onStatusChange
+}) => (
+    <div className='jf-hl-top-filter'>
+        {hasBothFormats && (
+            <FormatFilterBar
+                value={formatFilter}
+                onChange={onFormatChange}
+                counts={formatCounts}
+                allLabel={isVi ? 'Tất cả' : 'All'}
+                longLabel={isVi ? 'Video dài' : 'Videos'}
+                shortLabel='Shorts'
+                compact
+            />
+        )}
+        {showStatusBar && (
+            <StatusFilterBar
+                value={statusFilter}
+                onChange={onStatusChange}
+                counts={statusCounts}
+                allLabel={config.statusFeed?.allLabel || (isVi ? 'Tất cả' : 'All')}
+                unpublishedLabel={config.statusFeed?.unpublishedLabel || 'Unpublished'}
+                publishedLabel={config.statusFeed?.publishedLabel || 'Published'}
+                feedLabel={config.statusFeed?.label}
+                compact
+            />
+        )}
+    </div>
+);
+
+interface FolderLibrarySectionProps {
+    entry: VisibleLibraryEntry;
+    data: LibrarySectionData;
+    libRoute: string;
+    api: ResumeCardProps['api'];
+    defaultServerId: string;
+    isStatusFeedActive: boolean;
+    statusFilter: StatusFilterValue;
+    formatFilter: VideoFormatFilterValue;
+    config: YouTubeConfigData;
+    statusFeed: StatusFeedData;
+    buildEnrichedEntry: EnrichFn;
+    matchesStatus: (state: VideoStatusState) => boolean;
+    matchesFormat: (isShort: boolean) => boolean;
+    onPlay: ResumeCardProps['onPlay'];
+    onContextMenu: ResumeCardProps['onContextMenu'];
+}
+
+const FolderLibrarySection: FC<FolderLibrarySectionProps> = ({
+    entry,
+    data,
+    libRoute,
+    api,
+    defaultServerId,
+    isStatusFeedActive,
+    statusFilter,
+    formatFilter,
+    config,
+    statusFeed,
+    buildEnrichedEntry,
+    matchesStatus,
+    matchesFormat,
+    onPlay,
+    onContextMenu
+}) => {
+    if (formatFilter === 'short' && !sectionHasMatchingShorts(data, entry, buildEnrichedEntry, matchesStatus)) {
+        return null;
+    }
+
+    const rootVideos = data.rootVideos
+        .map(v => buildEnrichedEntry(v, entry))
+        .filter(ev => matchesStatus(ev.statusState) && matchesFormat(ev.isShort));
+    const hasTopics = sectionHasMatchingTopics(data.topics, isStatusFeedActive, statusFilter, config, statusFeed);
+
+    if (!hasTopics && rootVideos.length === 0) {
+        return null;
+    }
+
+    return (
+        <section
+            className='jf-hl-section'
+            style={getCategoryStyle(entry.appearance)}
+        >
+            <SectionHeader
+                label={entry.appearance.label}
+                appearance={entry.appearance}
+                collectionType={entry.lib.CollectionType}
+                href={libRoute}
+                countText={data.totalCount > 0 ? `${data.totalCount} video` : ''}
+            />
+            {hasTopics && (
+                <TopicCardsGrid
+                    topics={data.topics}
+                    libEntry={entry}
+                    defaultServerId={defaultServerId}
+                    isStatusFeedActive={isStatusFeedActive}
+                    statusFilter={statusFilter}
+                    config={config}
+                    statusFeed={statusFeed}
+                />
+            )}
+            {rootVideos.length > 0 && (
+                <div className='jf-hl-videos'>
+                    {rootVideos.map(ev => (
+                        <HomeVideoCard
+                            key={ev.item.Id || ''}
+                            entry={ev}
+                            api={api}
+                            defaultServerId={defaultServerId}
+                            publishedLabel={config.statusFeed?.publishedLabel}
+                            onPlay={onPlay}
+                            onContextMenu={onContextMenu}
+                        />
+                    ))}
+                </div>
+            )}
+        </section>
+    );
+};
+
+interface FlatLibrarySectionProps {
+    entry: VisibleLibraryEntry;
+    data: LibrarySectionData;
+    libRoute: string;
+    api: ResumeCardProps['api'];
+    defaultServerId: string;
+    statusFilter: StatusFilterValue;
+    formatFilter: VideoFormatFilterValue;
+    viewAllLabel: string;
+    publishedLabel?: string;
+    buildEnrichedEntry: EnrichFn;
+    matchesStatus: (state: VideoStatusState) => boolean;
+    onPlay: ResumeCardProps['onPlay'];
+    onContextMenu: ResumeCardProps['onContextMenu'];
+}
+
+const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
+    entry,
+    data,
+    libRoute,
+    api,
+    defaultServerId,
+    statusFilter,
+    formatFilter,
+    viewAllLabel,
+    publishedLabel,
+    buildEnrichedEntry,
+    matchesStatus,
+    onPlay,
+    onContextMenu
+}) => {
+    const statusMatched = data.allVideos
+        .map(v => buildEnrichedEntry(v, entry))
+        .filter(ev => matchesStatus(ev.statusState));
+    const longEntries = formatFilter === 'short' ? [] : statusMatched.filter(ev => !ev.isShort);
+    const shortEntries = formatFilter === 'long' ? [] : statusMatched.filter(ev => ev.isShort);
+
+    if (longEntries.length === 0 && shortEntries.length === 0) {
+        return null;
+    }
+
+    const isStrip = longEntries.length > FLAT_GRID_LIMIT || (data.mode === 'strip' && shortEntries.length === 0);
+    const shownLong = isStrip ? longEntries.slice(0, STRIP_DISPLAY_LIMIT) : longEntries;
+    const countText = buildFlatCountText(
+        longEntries.length,
+        shortEntries.length,
+        data.totalCount,
+        statusFilter !== 'all' || formatFilter !== 'all'
+    );
+    const queueScope = `lib-${entry.appearance.id}`;
+
+    return (
+        <section
+            className='jf-hl-section'
+            style={getCategoryStyle(entry.appearance)}
+        >
+            <SectionHeader
+                label={entry.appearance.label}
+                appearance={entry.appearance}
+                collectionType={entry.lib.CollectionType}
+                href={libRoute}
+                countText={countText}
+            />
+
+            {shownLong.length > 0 && (
+                <div className={isStrip ? 'jf-hl-strip' : 'jf-hl-videos'}>
+                    {shownLong.map(ev => (
+                        <HomeVideoCard
+                            key={ev.item.Id || ''}
+                            entry={ev}
+                            api={api}
+                            defaultServerId={defaultServerId}
+                            publishedLabel={publishedLabel}
+                            onPlay={onPlay}
+                            onContextMenu={onContextMenu}
+                            compact={isStrip}
+                        />
+                    ))}
+                    {isStrip && longEntries.length > STRIP_DISPLAY_LIMIT && (
+                        <a href={libRoute} className='jf-hl-more-card'>
+                            <span>{viewAllLabel} {longEntries.length} video</span>
+                            <span aria-hidden='true'>&rarr;</span>
+                        </a>
+                    )}
+                </div>
+            )}
+
+            {shortEntries.length > 0 && (
+                <div className='jf-hl-shorts-sub'>
+                    {longEntries.length > 0 && (
+                        <div className='jf-hl-subhead'>
+                            <ShortsLogoSvg size={15} />
+                            <span>Shorts</span>
+                            <span className='jf-hl-subhead-count'>{shortEntries.length}</span>
+                        </div>
+                    )}
+                    <div className='jf-hl-shorts-strip'>
+                        {shortEntries.map((ev, idx) => (
+                            <HomeVideoCard
+                                key={ev.item.Id || `${queueScope}-${idx}`}
+                                entry={ev}
+                                api={api}
+                                defaultServerId={defaultServerId}
+                                publishedLabel={publishedLabel}
+                                onPlay={onPlay}
+                                onContextMenu={onContextMenu}
+                                compact
+                                variant='short'
+                                queueScope={queueScope}
+                                queueIndex={idx}
+                            />
+                        ))}
+                    </div>
+                </div>
+            )}
+        </section>
+    );
+};
+
+async function fetchSectionOrEmpty(
+    api: ResumeCardProps['api'],
+    userId: string | undefined,
+    entry: VisibleLibraryEntry,
+    signal: AbortSignal
+): Promise<LibrarySectionData> {
+    if (!api || !userId || !entry.lib.Id) {
+        return {
+            mode: 'grid',
+            playlists: [],
+            topics: [],
+            rootVideos: [],
+            allVideos: [],
+            totalCount: 0
+        };
+    }
+    return fetchSingleLibrarySection(api, userId, entry, signal);
+}
+
+async function fetchExtraShortsOrEmpty(
+    api: ResumeCardProps['api'],
+    userId: string | undefined,
+    libId: string | null | undefined,
+    signal: AbortSignal
+): Promise<BaseItemDto[]> {
+    if (!api || !userId || !libId) {
+        return [];
+    }
+    return fetchExtraShortsLibrary(api, userId, libId, signal);
+}
+
+async function fetchHomeResumeItems(
+    api: ResumeCardProps['api'],
+    userId: string | undefined,
+    signal: AbortSignal
+): Promise<BaseItemDto[]> {
+    if (!api || !userId) {
+        return [];
+    }
+    const res = await getLibraryApi(api).getResumeItems({
+        userId,
+        limit: 12,
+        mediaTypes: [MediaType.Video],
+        fields: FEED_ITEM_FIELDS,
+        enableImageTypes: [ImageType.Primary, ImageType.Thumb, ImageType.Backdrop],
+        imageTypeLimit: 1,
+        enableUserData: true
+    }, { signal });
+    return res.data.Items || [];
+}
+
+function runHomeCardPlay(
+    event: React.MouseEvent<HTMLAnchorElement>,
+    allKnownItemsById: Map<string, BaseItemDto>,
+    filteredAggregatedShorts: EnrichedVideoEntry[],
+    libraryShortsQueues: Map<string, BaseItemDto[]>
+): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+    }
+    const itemId = event.currentTarget.dataset.itemId;
+    const item = itemId ? allKnownItemsById.get(itemId) : undefined;
+    if (!item) {
+        return;
+    }
+    event.preventDefault();
+
+    const queueScope = event.currentTarget.dataset.queueScope;
+    const queueIndexRaw = event.currentTarget.dataset.queueIndex;
+    const queueIndex = queueIndexRaw ? parseInt(queueIndexRaw, 10) : -1;
+    const payload = resolveHomeCardPlayPayload(
+        item,
+        queueScope,
+        queueIndex,
+        filteredAggregatedShorts,
+        libraryShortsQueues
+    );
+
+    void playbackManager.play({
+        ...payload,
+        fullscreen: true
+    });
+}
+
+function runHomeCardMenu(
+    event: React.MouseEvent<HTMLButtonElement>,
+    allKnownItemsById: Map<string, BaseItemDto>,
+    user: ReturnType<typeof useApi>['user']
+): void {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const itemId = event.currentTarget.dataset.itemId;
+    const item = itemId ? allKnownItemsById.get(itemId) : undefined;
+    if (!item) {
+        return;
+    }
+
+    void itemContextMenu.show({
+        item,
+        play: true,
+        queue: true,
+        playAllFromHere: false,
+        queueAllFromHere: false,
+        user,
+        positionTo: event.currentTarget
+    }).then((result: { updated?: boolean; deleted?: boolean } | undefined) => {
+        if (result?.updated || result?.deleted) {
+            void queryClient.invalidateQueries({ queryKey: ['YouTubeHome'] });
+        }
+    }).catch(() => {
+        // Ignore dismissed menu
+    });
+}
+
+function renderSingleLibrarySection(params: {
+    sec: SectionRenderItem;
+    api: ResumeCardProps['api'];
+    defaultServerId: string;
+    isStatusFeedActive: boolean;
+    statusFilter: StatusFilterValue;
+    formatFilter: VideoFormatFilterValue;
+    viewAllLabel: string;
+    config: YouTubeConfigData;
+    statusFeed: StatusFeedData;
+    buildEnrichedEntry: EnrichFn;
+    matchesStatus: (state: VideoStatusState) => boolean;
+    matchesFormat: (isShort: boolean) => boolean;
+    onPlay: ResumeCardProps['onPlay'];
+    onContextMenu: ResumeCardProps['onContextMenu'];
+}): React.JSX.Element | null {
+    const {
+        sec,
+        api,
+        defaultServerId,
+        isStatusFeedActive,
+        statusFilter,
+        formatFilter,
+        viewAllLabel,
+        config,
+        statusFeed,
+        buildEnrichedEntry,
+        matchesStatus,
+        matchesFormat,
+        onPlay,
+        onContextMenu
+    } = params;
+    if (sec.entry.isPlaylists || !sec.data) {
+        return null;
+    }
+    const { entry, data } = sec;
+    const libRoute = `#${appRouter.getRouteUrl(entry.lib, { context: entry.lib.CollectionType }).replace(/^#/, '')}`;
+    return data.mode === 'folders' ? (
+        <FolderLibrarySection
+            key={`section-${entry.appearance.id}`}
+            entry={entry}
+            data={data}
+            libRoute={libRoute}
+            api={api}
+            defaultServerId={defaultServerId}
+            isStatusFeedActive={isStatusFeedActive}
+            statusFilter={statusFilter}
+            formatFilter={formatFilter}
+            config={config}
+            statusFeed={statusFeed}
+            buildEnrichedEntry={buildEnrichedEntry}
+            matchesStatus={matchesStatus}
+            matchesFormat={matchesFormat}
+            onPlay={onPlay}
+            onContextMenu={onContextMenu}
+        />
+    ) : (
+        <FlatLibrarySection
+            key={`section-${entry.appearance.id}`}
+            entry={entry}
+            data={data}
+            libRoute={libRoute}
+            api={api}
+            defaultServerId={defaultServerId}
+            statusFilter={statusFilter}
+            formatFilter={formatFilter}
+            viewAllLabel={viewAllLabel}
+            publishedLabel={config.statusFeed?.publishedLabel}
+            buildEnrichedEntry={buildEnrichedEntry}
+            matchesStatus={matchesStatus}
+            onPlay={onPlay}
+            onContextMenu={onContextMenu}
+        />
+    );
+}
+
+function buildHomeSectionElements(params: {
+    api: ResumeCardProps['api'];
+    defaultServerId: string;
+    config: YouTubeConfigData;
+    statusFeed: StatusFeedData;
+    isStatusFeedActive: boolean;
+    statusFilter: StatusFilterValue;
+    formatFilter: VideoFormatFilterValue;
+    resumeEntries: EnrichedVideoEntry[];
+    filteredAggregatedShorts: EnrichedVideoEntry[];
+    playlistSection: SectionRenderItem | undefined;
+    librarySections: SectionRenderItem[];
+    tContinueWatching: string;
+    tPlaylistsTitle: string;
+    tViewAll: string;
+    buildEnrichedEntry: EnrichFn;
+    matchesStatus: (state: VideoStatusState) => boolean;
+    matchesFormat: (isShort: boolean) => boolean;
+    onPlay: ResumeCardProps['onPlay'];
+    onContextMenu: ResumeCardProps['onContextMenu'];
+}): React.JSX.Element[] {
+    const {
+        api,
+        defaultServerId,
+        config,
+        statusFeed,
+        isStatusFeedActive,
+        statusFilter,
+        formatFilter,
+        resumeEntries,
+        filteredAggregatedShorts,
+        playlistSection,
+        librarySections,
+        tContinueWatching,
+        tPlaylistsTitle,
+        tViewAll,
+        buildEnrichedEntry,
+        matchesStatus,
+        matchesFormat,
+        onPlay,
+        onContextMenu
+    } = params;
+
+    const resumeSectionEl = shouldShowResumeSection(resumeEntries.length, statusFilter) ? (
+        <HomeResumeSection
+            key='section-resume'
+            entries={resumeEntries}
+            title={tContinueWatching}
+            api={api}
+            defaultServerId={defaultServerId}
+            publishedLabel={config.statusFeed?.publishedLabel}
+            onPlay={onPlay}
+            onContextMenu={onContextMenu}
+        />
+    ) : null;
+
+    const showShortsShelf = config.shorts?.enabled !== false
+        && config.shorts?.showHomeShelf !== false
+        && formatFilter !== 'long'
+        && filteredAggregatedShorts.length > 0;
+    const shortsShelfEl = showShortsShelf ? (
+        <AggregatedShortsSection
+            key='section-shorts-shelf'
+            entries={filteredAggregatedShorts}
+            shelfLabel={config.shorts?.label || 'Shorts'}
+            viewAllLabel={tViewAll}
+            api={api}
+            defaultServerId={defaultServerId}
+            publishedLabel={config.statusFeed?.publishedLabel}
+            onPlay={onPlay}
+            onContextMenu={onContextMenu}
+        />
+    ) : null;
+
+    const showPlaylists = Boolean(
+        playlistSection?.data
+        && playlistSection.data.playlists.length > 0
+        && statusFilter === 'all'
+        && formatFilter !== 'short'
+    );
+    const playlistsEl = showPlaylists && playlistSection ? (
+        <PlaylistsSection
+            key={`section-${playlistSection.entry.appearance.id}`}
+            playlistSection={playlistSection}
+            api={api}
+            defaultServerId={defaultServerId}
+            title={tPlaylistsTitle}
+            onContextMenu={onContextMenu}
+        />
+    ) : null;
+
+    const librarySectionEls = librarySections.map(sec => renderSingleLibrarySection({
+        sec,
+        api,
+        defaultServerId,
+        isStatusFeedActive,
+        statusFilter,
+        formatFilter,
+        viewAllLabel: tViewAll,
+        config,
+        statusFeed,
+        buildEnrichedEntry,
+        matchesStatus,
+        matchesFormat,
+        onPlay,
+        onContextMenu
+    }));
+
+    return (
+        formatFilter === 'short' ?
+            [ resumeSectionEl, shortsShelfEl, ...librarySectionEls ] :
+            [ resumeSectionEl, playlistsEl, shortsShelfEl, ...librarySectionEls ]
+    ).filter((el): el is React.JSX.Element => Boolean(el));
+}
+
 export const YouTubeHome: FC = () => {
     const { api, user, __legacyApiClient__ } = useApi();
     const config = useYouTubeConfig();
     const statusFeed = useStatusFeed(config);
     const { data: userViewsData, isPending: isViewsPending } = useUserViews({ userId: user?.Id });
     const [ statusFilter, setStatusFilter ] = useState<StatusFilterValue>(() => readInitialStatusFilter());
+    const [ formatFilter, setFormatFilter ] = useState<VideoFormatFilterValue>(() => readInitialFormatFilter());
 
     const isVi = isVietnameseLocale();
     const tContinueWatching = globalize.translate('HeaderContinueWatching') || (isVi ? 'Tiếp tục xem' : 'Continue Watching');
@@ -573,55 +1809,40 @@ export const YouTubeHome: FC = () => {
         };
     }, []);
 
-    const visibleLibraries = useMemo<VisibleLibraryEntry[]>(() => {
-        const items = userViewsData?.Items || [];
-        return items
-            .filter(lib => Boolean(lib.Id) && !isLibraryHidden(lib.Id, config))
-            .map((lib, idx) => ({
-                lib,
-                appearance: resolveLibraryAppearance(lib, config, idx),
-                isPlaylists: lib.CollectionType === CollectionType.Playlists,
-                idx
-            }))
-            .sort((a, b) => (
-                a.appearance.order !== b.appearance.order ?
-                    a.appearance.order - b.appearance.order :
-                    a.idx - b.idx
-            ))
-            .map(entry => ({
-                lib: entry.lib,
-                appearance: entry.appearance,
-                isPlaylists: entry.isPlaylists
-            }));
-    }, [ userViewsData, config ]);
+    const visibleLibraries = useMemo<VisibleLibraryEntry[]>(
+        () => buildVisibleLibraries(userViewsData?.Items || [], config),
+        [ userViewsData, config ]
+    );
 
-    const hiddenSet = useMemo(() => {
-        const set = new Set<string>();
-        for (const id of config.hiddenLibraryIds || []) {
-            const norm = normalizeId(id);
-            if (norm) {
-                set.add(norm);
-            }
-        }
-        return set;
-    }, [ config.hiddenLibraryIds ]);
+    const hiddenSet = useMemo(
+        () => buildNormalizedIdSet(config.hiddenLibraryIds || []),
+        [ config.hiddenLibraryIds ]
+    );
+
+    const extraShortsLibraries = useMemo<VisibleLibraryEntry[]>(
+        () => collectExtraShortsLibraries(userViewsData?.Items || [], visibleLibraries, config),
+        [ config, userViewsData, visibleLibraries ]
+    );
+
+    const extraShortsIdSet = useMemo(
+        () => buildNormalizedIdSet(extraShortsLibraries.map(entry => entry.lib.Id)),
+        [ extraShortsLibraries ]
+    );
 
     const sectionQueries = useQueries({
         queries: visibleLibraries.map(entry => ({
             queryKey: ['YouTubeHome', 'Section', user?.Id, entry.lib.Id, entry.isPlaylists],
-            queryFn: async ({ signal }: { signal: AbortSignal }) => {
-                if (!api || !user?.Id || !entry.lib.Id) {
-                    return {
-                        mode: 'grid' as const,
-                        playlists: [],
-                        topics: [],
-                        rootVideos: [],
-                        allVideos: [],
-                        totalCount: 0
-                    };
-                }
-                return fetchSingleLibrarySection(api, user.Id, entry, signal);
-            },
+            queryFn: async ({ signal }: { signal: AbortSignal }) => fetchSectionOrEmpty(api, user?.Id, entry, signal),
+            enabled: Boolean(api && user?.Id && entry.lib.Id),
+            staleTime: 60000,
+            refetchOnWindowFocus: false
+        }))
+    });
+
+    const extraShortsQueries = useQueries({
+        queries: extraShortsLibraries.map(entry => ({
+            queryKey: ['YouTubeHome', 'ExtraShorts', user?.Id, entry.lib.Id],
+            queryFn: async ({ signal }: { signal: AbortSignal }) => fetchExtraShortsOrEmpty(api, user?.Id, entry.lib.Id, signal),
             enabled: Boolean(api && user?.Id && entry.lib.Id),
             staleTime: 60000,
             refetchOnWindowFocus: false
@@ -630,32 +1851,19 @@ export const YouTubeHome: FC = () => {
 
     const resumeQuery = useQuery({
         queryKey: ['YouTubeHome', 'Resume', user?.Id],
-        queryFn: async ({ signal }) => {
-            if (!api || !user?.Id) {
-                return [] as BaseItemDto[];
-            }
-            const res = await getLibraryApi(api).getResumeItems({
-                userId: user.Id,
-                limit: 12,
-                mediaTypes: [MediaType.Video],
-                fields: FEED_ITEM_FIELDS,
-                enableImageTypes: [ImageType.Primary, ImageType.Thumb, ImageType.Backdrop],
-                imageTypeLimit: 1,
-                enableUserData: true
-            }, { signal });
-            return res.data.Items || [];
-        },
+        queryFn: async ({ signal }) => fetchHomeResumeItems(api, user?.Id, signal),
         enabled: Boolean(api && user?.Id),
         staleTime: 60000,
         refetchOnWindowFocus: false
     });
 
-    const librarySections = useMemo<SectionRenderItem[]>(() => {
-        return visibleLibraries.map((entry, idx) => ({
+    const librarySections = useMemo<SectionRenderItem[]>(
+        () => visibleLibraries.map((entry, idx) => ({
             entry,
             data: sectionQueries[idx]?.data
-        }));
-    }, [ visibleLibraries, sectionQueries ]);
+        })),
+        [ visibleLibraries, sectionQueries ]
+    );
 
     const playlistSection = useMemo(
         () => librarySections.find(sec => sec.entry.isPlaylists),
@@ -666,78 +1874,112 @@ export const YouTubeHome: FC = () => {
     const statusFeedUrl = (config.statusFeed?.url || '').trim();
     const isStatusFeedActive = Boolean(statusFeedUrl) && statusFeed.loaded;
 
-    const buildEnrichedEntry = useCallback((
-        item: BaseItemDto,
-        libEntry: VisibleLibraryEntry
-    ): EnrichedVideoEntry => {
+    const buildEnrichedEntry = useCallback<EnrichFn>((
+        item,
+        libEntry,
+        forceShort
+    ) => {
         const st = getStatusForPath(item.Path, isStatusFeedActive, config, statusFeed);
         return {
             item,
             lib: libEntry.lib,
             appearance: libEntry.appearance,
             statusInfo: st.statusInfo,
-            statusState: st.statusState
+            statusState: st.statusState,
+            isShort: Boolean(forceShort) || isJellyfinItemShort(item)
         };
     }, [ config, isStatusFeedActive, statusFeed ]);
 
-    const libByIdMap = useMemo(() => {
-        const map = new Map<string, VisibleLibraryEntry>();
-        for (const entry of visibleLibraries) {
-            if (entry.lib.Id) {
-                map.set(normalizeId(entry.lib.Id), entry);
-            }
-        }
-        return map;
-    }, [ visibleLibraries ]);
+    const libByIdMap = useMemo(
+        () => buildLibByIdMap(visibleLibraries, extraShortsLibraries),
+        [ extraShortsLibraries, visibleLibraries ]
+    );
 
     const fallbackLibEntry = useMemo<VisibleLibraryEntry | undefined>(
         () => visibleLibraries.find(entry => !entry.isPlaylists) || visibleLibraries[0],
         [ visibleLibraries ]
     );
 
-    const resumeEntries = useMemo<EnrichedVideoEntry[]>(() => {
-        const raw = resumeQuery.data || [];
-        const result: EnrichedVideoEntry[] = [];
-        for (const item of raw) {
-            const parentNorm = normalizeId(item.ParentId);
-            if (parentNorm && hiddenSet.has(parentNorm)) {
-                continue;
-            }
-            const matchedLib = (parentNorm && libByIdMap.get(parentNorm)) || fallbackLibEntry;
-            if (!matchedLib) {
-                continue;
-            }
-            result.push(buildEnrichedEntry(item, matchedLib));
+    const extraShortEntries = useMemo<EnrichedVideoEntry[]>(
+        () => buildExtraShortEntries(
+            extraShortsLibraries,
+            extraShortsQueries.map(q => q.data),
+            buildEnrichedEntry
+        ),
+        [ buildEnrichedEntry, extraShortsLibraries, extraShortsQueries ]
+    );
+
+    const aggregatedShorts = useMemo<EnrichedVideoEntry[]>(
+        () => computeAggregatedShorts(
+            librarySections,
+            extraShortEntries,
+            buildEnrichedEntry,
+            config.shorts?.enabled !== false
+        ),
+        [ buildEnrichedEntry, config.shorts?.enabled, extraShortEntries, librarySections ]
+    );
+
+    const matchesStatus = useCallback(
+        (state: VideoStatusState) => (!isStatusFeedActive || statusFilter === 'all' ? true : state === statusFilter),
+        [ isStatusFeedActive, statusFilter ]
+    );
+
+    const matchesFormat = useCallback((isShort: boolean) => {
+        if (formatFilter === 'all') {
+            return true;
         }
-        return result;
-    }, [ buildEnrichedEntry, fallbackLibEntry, hiddenSet, libByIdMap, resumeQuery.data ]);
+        return formatFilter === 'short' ? isShort : !isShort;
+    }, [ formatFilter ]);
 
-    const statusCounts = useMemo(() => {
-        let all = 0;
-        let published = 0;
-        let unpublished = 0;
+    const filteredAggregatedShorts = useMemo(
+        () => aggregatedShorts.filter(entry => matchesStatus(entry.statusState)),
+        [ aggregatedShorts, matchesStatus ]
+    );
 
-        for (const sec of librarySections) {
-            if (sec.entry.isPlaylists || !sec.data) {
-                continue;
-            }
-            for (const video of sec.data.allVideos) {
-                const st = getStatusForPath(video.Path, isStatusFeedActive, config, statusFeed);
-                all++;
-                if (st.statusState === 'published') {
-                    published++;
-                } else if (st.statusState === 'unpublished') {
-                    unpublished++;
-                }
-            }
-        }
+    const resumeEntries = useMemo<EnrichedVideoEntry[]>(
+        () => buildResumeEntries({
+            rawItems: resumeQuery.data || [],
+            hiddenSet,
+            extraShortsIdSet,
+            libByIdMap,
+            fallbackLibEntry,
+            buildEnrichedEntry,
+            matchesFormat
+        }),
+        [ buildEnrichedEntry, extraShortsIdSet, fallbackLibEntry, hiddenSet, libByIdMap, matchesFormat, resumeQuery.data ]
+    );
 
-        return { all, published, unpublished };
-    }, [ config, isStatusFeedActive, librarySections, statusFeed ]);
+    const formatCounts = useMemo(
+        () => computeFormatCounts(librarySections, extraShortEntries),
+        [ extraShortEntries, librarySections ]
+    );
+
+    const statusCounts = useMemo(
+        () => computeStatusCounts(
+            librarySections,
+            extraShortEntries,
+            formatFilter,
+            isStatusFeedActive,
+            config,
+            statusFeed
+        ),
+        [ config, extraShortEntries, formatFilter, isStatusFeedActive, librarySections, statusFeed ]
+    );
+
+    const libraryShortsQueues = useMemo(
+        () => buildLibraryShortsQueues({
+            librarySections,
+            isStatusFeedActive,
+            config,
+            statusFeed,
+            matchesStatus
+        }),
+        [ config, isStatusFeedActive, librarySections, matchesStatus, statusFeed ]
+    );
 
     const allKnownItemsById = useMemo(
-        () => collectKnownItems(resumeEntries, librarySections),
-        [ librarySections, resumeEntries ]
+        () => collectKnownItems(resumeEntries, librarySections, extraShortEntries),
+        [ extraShortEntries, librarySections, resumeEntries ]
     );
 
     const handleStatusFilterChange = useCallback((nextFilter: StatusFilterValue) => {
@@ -745,359 +1987,74 @@ export const YouTubeHome: FC = () => {
         writeStatusFilter(nextFilter);
     }, []);
 
+    const handleFormatFilterChange = useCallback((nextFilter: VideoFormatFilterValue) => {
+        setFormatFilter(nextFilter);
+        writeFormatFilter(nextFilter);
+    }, []);
+
     const handleCardPlayClick = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-            return;
-        }
-        const itemId = event.currentTarget.dataset.itemId;
-        if (!itemId) {
-            return;
-        }
-        const item = allKnownItemsById.get(itemId);
-        if (!item) {
-            return;
-        }
-        event.preventDefault();
-        const progress = getWatchProgress(item);
-        void playbackManager.play({
-            items: [item],
-            fullscreen: true,
-            startPositionTicks: progress.positionTicks
-        });
-    }, [ allKnownItemsById ]);
+        runHomeCardPlay(event, allKnownItemsById, filteredAggregatedShorts, libraryShortsQueues);
+    }, [ allKnownItemsById, filteredAggregatedShorts, libraryShortsQueues ]);
 
     const handleCardMenuClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        const itemId = event.currentTarget.dataset.itemId;
-        if (!itemId) {
-            return;
-        }
-        const item = allKnownItemsById.get(itemId);
-        if (!item) {
-            return;
-        }
-
-        void itemContextMenu.show({
-            item,
-            play: true,
-            queue: true,
-            playAllFromHere: false,
-            queueAllFromHere: false,
-            user,
-            positionTo: event.currentTarget
-        }).then((result: { updated?: boolean; deleted?: boolean } | undefined) => {
-            if (result?.updated || result?.deleted) {
-                void queryClient.invalidateQueries({ queryKey: ['YouTubeHome'] });
-            }
-        }).catch(() => {
-            // Ignore dismissed menu
-        });
+        runHomeCardMenu(event, allKnownItemsById, user);
     }, [ allKnownItemsById, user ]);
-
-    const matchesStatus = useCallback((state: VideoStatusState) => {
-        if (!isStatusFeedActive || statusFilter === 'all') {
-            return true;
-        }
-        return state === statusFilter;
-    }, [ isStatusFeedActive, statusFilter ]);
 
     const isInitialLoading = isViewsPending
         || (visibleLibraries.length > 0 && sectionQueries.every(q => q.isPending && !q.data));
 
-    const showStatusBar = isStatusFeedActive
-        && (statusCounts.published + statusCounts.unpublished > 0 || statusFilter !== 'all');
-
-    const renderSectionHeader = (
-        label: string,
-        appearance: ResolvedLibraryAppearance,
-        collectionType: string | null | undefined,
-        href: string,
-        countText: string
-    ) => (
-        <div className='jf-hl-head'>
-            <a href={href} className='jf-hl-title-link'>
-                <span className='jf-hl-badge'>
-                    {renderLibraryGlyph(appearance.icon, collectionType, 18)}
-                </span>
-                <h2 className='jf-hl-title'>{label}</h2>
-                {countText && <span className='jf-hl-count'>{countText}</span>}
-                <span className='jf-hl-chevron' aria-hidden='true'>&rarr;</span>
-            </a>
-        </div>
-    );
-
-    const renderTopicCardsGrid = (topics: LeafTopicEntry[], libEntry: VisibleLibraryEntry) => {
-        const filteredTopics = topics.filter(topic => {
-            if (!isStatusFeedActive || statusFilter === 'all') {
-                return true;
-            }
-            const stats = computeTopicStatusStats(topic, isStatusFeedActive, config, statusFeed);
-            return statusFilter === 'published' ? stats.pub > 0 : stats.unpub > 0;
-        });
-
-        if (filteredTopics.length === 0) {
-            return null;
-        }
-
-        return (
-            <div className='jf-hl-folders'>
-                {filteredTopics.map(topic => {
-                    const stats = computeTopicStatusStats(topic, isStatusFeedActive, config, statusFeed);
-                    const topicUrl = `#/list?parentId=${topic.id}&serverId=${topic.folder.ServerId || defaultServerId}`;
-                    let countLabel = `${stats.total} video`;
-                    if (isStatusFeedActive && statusFilter === 'published') {
-                        countLabel = `${stats.pub}/${stats.total} ${config.statusFeed?.publishedLabel || 'published'}`;
-                    } else if (isStatusFeedActive && statusFilter === 'unpublished') {
-                        countLabel = `${stats.unpub} ${config.statusFeed?.unpublishedLabel || 'unpublished'}`;
-                    }
-
-                    return (
-                        <a key={topic.id} href={topicUrl} className='jf-hl-folder-card'>
-                            <div className='jf-hl-folder-meta'>
-                                <span className='jf-hl-eyebrow'>{topic.eyebrow}</span>
-                                <span className='jf-hl-folder-name'>{topic.title}</span>
-                                <div className='jf-hl-sub-row'>
-                                    <span className='jf-hl-sub'>{countLabel}</span>
-                                    {isStatusFeedActive && stats.pub > 0 && statusFilter === 'all' && (
-                                        <span className='jf-hl-topic-yt-pill'>
-                                            <YouTubeLogoSvg />
-                                            <span>{stats.pub} YT</span>
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-                            <span className='jf-hl-folder-icon'>
-                                {renderLibraryGlyph(libEntry.appearance.icon, libEntry.lib.CollectionType, 18)}
-                            </span>
-                        </a>
-                    );
-                })}
-            </div>
-        );
-    };
-
-    const renderLibrarySection = (sec: SectionRenderItem): React.JSX.Element | null => {
-        if (sec.entry.isPlaylists || !sec.data) {
-            return null;
-        }
-
-        const { entry, data } = sec;
-        const libRoute = `#${appRouter.getRouteUrl(entry.lib, { context: entry.lib.CollectionType }).replace(/^#/, '')}`;
-
-        if (data.mode === 'folders') {
-            const topicGrid = renderTopicCardsGrid(data.topics, entry);
-            const rootVideos = data.rootVideos
-                .map(v => buildEnrichedEntry(v, entry))
-                .filter(ev => matchesStatus(ev.statusState));
-
-            if (!topicGrid && rootVideos.length === 0) {
-                return null;
-            }
-
-            return (
-                <section
-                    key={`section-${entry.appearance.id}`}
-                    className='jf-hl-section'
-                    style={getCategoryStyle(entry.appearance)}
-                >
-                    {renderSectionHeader(
-                        entry.appearance.label,
-                        entry.appearance,
-                        entry.lib.CollectionType,
-                        libRoute,
-                        data.totalCount > 0 ? `${data.totalCount} video` : ''
-                    )}
-                    {topicGrid}
-                    {rootVideos.length > 0 && (
-                        <div className='jf-hl-videos'>
-                            {rootVideos.map(ev => (
-                                <HomeVideoCard
-                                    key={ev.item.Id || ''}
-                                    entry={ev}
-                                    api={api}
-                                    defaultServerId={defaultServerId}
-                                    publishedLabel={config.statusFeed?.publishedLabel}
-                                    onPlay={handleCardPlayClick}
-                                    onContextMenu={handleCardMenuClick}
-                                />
-                            ))}
-                        </div>
-                    )}
-                </section>
-            );
-        }
-
-        const filteredVideos = data.allVideos
-            .map(v => buildEnrichedEntry(v, entry))
-            .filter(ev => matchesStatus(ev.statusState));
-
-        if (filteredVideos.length === 0) {
-            return null;
-        }
-
-        const isStrip = data.mode === 'strip';
-        const shown = isStrip ? filteredVideos.slice(0, STRIP_DISPLAY_LIMIT) : filteredVideos;
-        const countText = statusFilter === 'all' ? `${data.totalCount} video` : `${filteredVideos.length} video`;
-
-        return (
-            <section
-                key={`section-${entry.appearance.id}`}
-                className='jf-hl-section'
-                style={getCategoryStyle(entry.appearance)}
-            >
-                {renderSectionHeader(
-                    entry.appearance.label,
-                    entry.appearance,
-                    entry.lib.CollectionType,
-                    libRoute,
-                    countText
-                )}
-                <div className={isStrip ? 'jf-hl-strip' : 'jf-hl-videos'}>
-                    {shown.map(ev => (
-                        <HomeVideoCard
-                            key={ev.item.Id || ''}
-                            entry={ev}
-                            api={api}
-                            defaultServerId={defaultServerId}
-                            publishedLabel={config.statusFeed?.publishedLabel}
-                            onPlay={handleCardPlayClick}
-                            onContextMenu={handleCardMenuClick}
-                            compact={isStrip}
-                        />
-                    ))}
-                    {isStrip && filteredVideos.length > STRIP_DISPLAY_LIMIT && (
-                        <a href={libRoute} className='jf-hl-more-card'>
-                            <span>{tViewAll} {filteredVideos.length} video</span>
-                            <span aria-hidden='true'>&rarr;</span>
-                        </a>
-                    )}
-                </div>
-            </section>
-        );
-    };
-
-    const renderPlaylistsSection = (): React.JSX.Element | null => {
-        if (!playlistSection?.data || playlistSection.data.playlists.length === 0 || statusFilter !== 'all') {
-            return null;
-        }
-        const plLib = playlistSection.entry;
-        const playlists = playlistSection.data.playlists;
-        const plUrl = `#/list?parentId=${plLib.lib.Id}&serverId=${plLib.lib.ServerId || defaultServerId}`;
-
-        return (
-            <section
-                key={`section-${plLib.appearance.id}`}
-                className='jf-hl-section'
-                style={getCategoryStyle(plLib.appearance)}
-            >
-                {renderSectionHeader(
-                    tPlaylistsTitle,
-                    plLib.appearance,
-                    CollectionType.Playlists,
-                    plUrl,
-                    `${playlists.length}`
-                )}
-                <div className='jf-hl-playlists'>
-                    {playlists.map(playlist => {
-                        const plId = playlist.Id || '';
-                        const serverId = playlist.ServerId || defaultServerId;
-                        const url = appRouter.getRouteUrl(playlist, { serverId });
-                        const thumbUrl = getCardThumbnailUrl(api, playlist);
-                        const count = playlist.RecursiveItemCount ?? playlist.ChildCount ?? 0;
-
-                        return (
-                            <article key={plId} className='jf-hl-playlist-card'>
-                                <a href={url} className='jf-hl-thumb-link'>
-                                    {thumbUrl ? (
-                                        <img
-                                            src={thumbUrl}
-                                            alt={playlist.Name || ''}
-                                            loading='lazy'
-                                            decoding='async'
-                                            className='jf-hl-thumb-img'
-                                        />
-                                    ) : (
-                                        <div className='jf-hl-thumb-placeholder'>
-                                            {renderLibraryGlyph('playlist', CollectionType.Playlists, 28)}
-                                        </div>
-                                    )}
-                                    <span className='jf-hl-duration'>
-                                        {count > 0 ? `${count} video` : tPlaylistsTitle}
-                                    </span>
-                                </a>
-
-                                <div className='jf-hl-video-meta'>
-                                    <a href={url} className='jf-hl-video-title' title={playlist.Name || undefined}>
-                                        {playlist.Name || 'Playlist'}
-                                    </a>
-                                    <button
-                                        type='button'
-                                        data-item-id={plId}
-                                        onClick={handleCardMenuClick}
-                                        className='jf-hl-menu-btn'
-                                        aria-label='More options'
-                                        title='More options'
-                                    >
-                                        <svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'>
-                                            <path d='M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z' />
-                                        </svg>
-                                    </button>
-                                </div>
-                            </article>
-                        );
-                    })}
-                </div>
-            </section>
-        );
-    };
-
     if (isInitialLoading) {
         return (
             <div className='jf-hl-root'>
-                <div className='jf-hl-folders'>
-                    {SKELETON_IDS.map(skId => (
-                        <div key={skId} className='jf-hl-skeleton-card' aria-hidden='true' />
+                <div className='jf-hl-topics'>
+                    {SKELETON_IDS.map(id => (
+                        <div key={id} className='jf-hl-skeleton-card' />
                     ))}
                 </div>
             </div>
         );
     }
 
-    const resumeSectionEl = shouldShowResumeSection(resumeEntries.length, statusFilter) ? (
-        <HomeResumeSection
-            key='resume-section'
-            entries={resumeEntries}
-            title={tContinueWatching}
-            api={api}
-            defaultServerId={defaultServerId}
-            publishedLabel={config.statusFeed?.publishedLabel}
-            onPlay={handleCardPlayClick}
-            onContextMenu={handleCardMenuClick}
-        />
-    ) : null;
-    const playlistsEl = renderPlaylistsSection();
-    const librarySectionEls = librarySections.map(sec => renderLibrarySection(sec));
-    const sectionsOut = [ resumeSectionEl, playlistsEl, ...librarySectionEls ].filter(
-        (el): el is React.JSX.Element => Boolean(el)
-    );
+    const hasBothFormats = formatCounts.long > 0 && formatCounts.short > 0;
+    const showStatusBar = isStatusFeedActive
+        && (statusCounts.published + statusCounts.unpublished > 0 || statusFilter !== 'all');
+    const sectionsOut = buildHomeSectionElements({
+        api,
+        defaultServerId,
+        config,
+        statusFeed,
+        isStatusFeedActive,
+        statusFilter,
+        formatFilter,
+        resumeEntries,
+        filteredAggregatedShorts,
+        playlistSection,
+        librarySections,
+        tContinueWatching,
+        tPlaylistsTitle,
+        tViewAll,
+        buildEnrichedEntry,
+        matchesStatus,
+        matchesFormat,
+        onPlay: handleCardPlayClick,
+        onContextMenu: handleCardMenuClick
+    });
 
     return (
         <div className='jf-hl-root'>
-            {showStatusBar && (
-                <div className='jf-hl-top-filter'>
-                    <StatusFilterBar
-                        value={statusFilter}
-                        onChange={handleStatusFilterChange}
-                        counts={statusCounts}
-                        allLabel={config.statusFeed?.allLabel || (isVi ? 'Tất cả' : 'All')}
-                        unpublishedLabel={config.statusFeed?.unpublishedLabel || 'Unpublished'}
-                        publishedLabel={config.statusFeed?.publishedLabel || 'Published'}
-                        feedLabel={config.statusFeed?.label}
-                        compact
-                    />
-                </div>
+            {(hasBothFormats || showStatusBar) && (
+                <HomeTopFilters
+                    hasBothFormats={hasBothFormats}
+                    showStatusBar={showStatusBar}
+                    formatFilter={formatFilter}
+                    statusFilter={statusFilter}
+                    formatCounts={formatCounts}
+                    statusCounts={statusCounts}
+                    config={config}
+                    isVi={isVi}
+                    onFormatChange={handleFormatFilterChange}
+                    onStatusChange={handleStatusFilterChange}
+                />
             )}
 
             {sectionsOut.length > 0 ? sectionsOut : (

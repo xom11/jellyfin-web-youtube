@@ -21,6 +21,7 @@ import useCurrentTab from 'hooks/useCurrentTab';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
 import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
+import { ShortsNavIcon } from 'youtube/components/ShortsGlyph';
 import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
@@ -149,6 +150,15 @@ const UserViewNav = () => {
         getCurrentUserView(visibleViews, location.pathname, libraryId || ancestorLibraryId, collectionType, activeTab)
     ), [ activeTab, collectionType, libraryId, ancestorLibraryId, location.pathname, visibleViews ]);
 
+    const isShortsEnabled = ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
+    const isShortsSelected = location.pathname === '/shorts';
+    const shortsLabel = ytConfig.shorts?.label || 'Shorts';
+    const shortsButtonStyle = useMemo(() => ({
+        ['--lib-color' as string]: '#ff0033',
+        ['--lib-color-strong' as string]: '#ff6b6b',
+        ['--lib-rgb' as string]: '255, 0, 51'
+    } as React.CSSProperties), []);
+
     if (isPending) return null;
 
     return (
@@ -162,6 +172,20 @@ const UserViewNav = () => {
                     to='/home?tab=1'
                 >
                     {globalize.translate(MetaView.Favorites.Name)}
+                </Button>
+            )}
+
+            {isShortsEnabled && (
+                <Button
+                    variant='text'
+                    color={isShortsSelected ? 'primary' : 'inherit'}
+                    startIcon={<ShortsNavIcon size={18} />}
+                    component={Link}
+                    to='/shorts'
+                    className={isShortsSelected ? 'jf-lib-nav-btn is-active' : 'jf-lib-nav-btn'}
+                    style={shortsButtonStyle}
+                >
+                    {shortsLabel}
                 </Button>
             )}
 

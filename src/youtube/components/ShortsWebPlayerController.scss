@@ -1,0 +1,131 @@
+.jf-web-shorts-rail {
+    position: fixed;
+    right: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 1180;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.55rem 0.42rem;
+    border-radius: 18px;
+    background-color: rgba(16, 16, 20, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    user-select: none;
+
+    &.is-hidden {
+        display: none;
+    }
+}
+
+.jf-web-shorts-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.18rem 0.45rem;
+    border-radius: 999px;
+    background-color: #f03;
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+
+.jf-web-shorts-counter {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.85);
+    font-variant-numeric: tabular-nums;
+}
+
+.jf-web-shorts-btn {
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 50%;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+
+    &:disabled {
+        opacity: 0.35;
+        cursor: default;
+    }
+
+    &.is-active {
+        background-color: rgba(255, 0, 51, 0.24);
+        border-color: rgba(255, 77, 109, 0.65);
+        color: #ffd0d8;
+    }
+
+    &:focus-visible {
+        outline: 2px solid #3ea6ff;
+        outline-offset: 2px;
+    }
+}
+
+.jf-web-shorts-speed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.jf-web-shorts-speed-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.jf-web-shorts-speed-step,
+.jf-web-shorts-speed-val {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-family: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.jf-web-shorts-speed-step {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    font-size: 0.85rem;
+    line-height: 1;
+}
+
+.jf-web-shorts-speed-val {
+    min-width: 42px;
+    height: 24px;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .jf-web-shorts-btn:not(:disabled):hover,
+    .jf-web-shorts-speed-step:hover,
+    .jf-web-shorts-speed-val:hover {
+        background-color: rgba(255, 255, 255, 0.18);
+    }
+}
+
+@media (max-width: 600px) {
+    .jf-web-shorts-rail {
+        right: 10px;
+        bottom: 92px;
+        top: auto;
+        transform: none;
+    }
+}

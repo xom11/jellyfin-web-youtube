@@ -1,0 +1,167 @@
+.jf-shorts-root {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 0.9rem 3.3% 2.75rem;
+    box-sizing: border-box;
+}
+
+.jf-shorts-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.jf-shorts-title-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.jf-shorts-title-badge {
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background-color: rgba(255, 0, 51, 0.16);
+    border: 1px solid rgba(255, 0, 51, 0.36);
+}
+
+.jf-shorts-title {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.96);
+}
+
+.jf-shorts-play-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 36px;
+    padding: 0 0.95rem;
+    border: 0;
+    border-radius: 999px;
+    background-color: #f03;
+    color: #fff;
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, transform 0.15s ease;
+
+    &:focus-visible {
+        outline: 2px solid #3ea6ff;
+        outline-offset: 2px;
+    }
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .jf-shorts-play-btn:hover {
+        background-color: #ff2650;
+        transform: translateY(-1px);
+    }
+}
+
+.jf-shorts-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.jf-shorts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    gap: 1.15rem 0.85rem;
+}
+
+.jf-shorts-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.jf-shorts-thumb-link {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 9 / 16;
+    border-radius: 12px;
+    overflow: hidden;
+    background-color: #0b0b0f;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    text-decoration: none;
+    color: inherit;
+
+    &:focus-visible {
+        outline: 2px solid #3ea6ff;
+        outline-offset: 2px;
+    }
+}
+
+.jf-shorts-thumb-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.2s ease;
+}
+
+.jf-shorts-thumb-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .jf-shorts-thumb-link:hover .jf-shorts-thumb-img {
+        transform: scale(1.03);
+    }
+}
+
+.jf-shorts-top-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.jf-shorts-pill {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.45rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background-color: rgba(16, 16, 16, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    pointer-events: none;
+}
+
+.jf-shorts-skeleton {
+    aspect-ratio: 9 / 16;
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 600px) {
+    .jf-shorts-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.9rem 0.65rem;
+    }
+}

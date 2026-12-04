@@ -42,12 +42,21 @@ export interface YouTubeUiConfig {
     hideDesktopOverflowMore?: boolean;
 }
 
+export interface ShortsConfig {
+    enabled?: boolean;
+    sourceLibraryIds?: string[];
+    showInNav?: boolean;
+    showHomeShelf?: boolean;
+    label?: string;
+}
+
 export interface YouTubeWebConfig {
     branding?: BrandingConfig;
     ui?: YouTubeUiConfig;
     hiddenLibraryIds?: string[];
     sections?: LibrarySectionConfig[];
     statusFeed?: StatusFeedConfig;
+    shorts?: ShortsConfig;
 }
 
 export const DEFAULT_YOUTUBE_CONFIG: YouTubeWebConfig = {
@@ -69,6 +78,13 @@ export const DEFAULT_YOUTUBE_CONFIG: YouTubeWebConfig = {
         publishedLabel: 'Published',
         unpublishedLabel: 'Unpublished',
         keyRules: []
+    },
+    shorts: {
+        enabled: true,
+        sourceLibraryIds: [],
+        showInNav: true,
+        showHomeShelf: true,
+        label: 'Shorts'
     }
 };
 
@@ -116,8 +132,33 @@ function cloneDefaultConfig(): YouTubeWebConfig {
             publishedLabel: DEFAULT_YOUTUBE_CONFIG.statusFeed?.publishedLabel,
             unpublishedLabel: DEFAULT_YOUTUBE_CONFIG.statusFeed?.unpublishedLabel,
             keyRules: []
+        },
+        shorts: {
+            enabled: Boolean(DEFAULT_YOUTUBE_CONFIG.shorts?.enabled),
+            sourceLibraryIds: [],
+            showInNav: Boolean(DEFAULT_YOUTUBE_CONFIG.shorts?.showInNav),
+            showHomeShelf: Boolean(DEFAULT_YOUTUBE_CONFIG.shorts?.showHomeShelf),
+            label: DEFAULT_YOUTUBE_CONFIG.shorts?.label
         }
     };
+}
+
+function sanitizeNormalizedIdArray(rawIds: unknown): string[] | undefined {
+    if (!Array.isArray(rawIds)) {
+        return undefined;
+    }
+
+    const ids: string[] = [];
+    for (const entry of rawIds) {
+        if (typeof entry !== 'string') {
+            continue;
+        }
+        const normalized = normalizeId(entry);
+        if (normalized && ids.indexOf(normalized) === -1) {
+            ids.push(normalized);
+        }
+    }
+    return ids;
 }
 
 function sanitizeStringArray(rawValue: unknown): string[] | undefined {
@@ -267,21 +308,36 @@ function mergeBranding(rawBranding: unknown, merged: YouTubeWebConfig): void {
 }
 
 function mergeHiddenLibraryIds(rawHidden: unknown, merged: YouTubeWebConfig): void {
-    if (!Array.isArray(rawHidden)) {
+    const hiddenIds = sanitizeNormalizedIdArray(rawHidden);
+    if (hiddenIds) {
+        merged.hiddenLibraryIds = hiddenIds;
+    }
+}
+
+function mergeShortsConfig(rawShorts: unknown, merged: YouTubeWebConfig): void {
+    if (!isPlainObject(rawShorts)) {
         return;
     }
 
-    const hiddenIds: string[] = [];
-    for (const entry of rawHidden) {
-        if (typeof entry !== 'string') {
-            continue;
-        }
-        const normalized = normalizeId(entry);
-        if (normalized && hiddenIds.indexOf(normalized) === -1) {
-            hiddenIds.push(normalized);
-        }
+    if (typeof rawShorts['enabled'] === 'boolean') {
+        merged.shorts!.enabled = rawShorts['enabled'];
     }
-    merged.hiddenLibraryIds = hiddenIds;
+    if (typeof rawShorts['showInNav'] === 'boolean') {
+        merged.shorts!.showInNav = rawShorts['showInNav'];
+    }
+    if (typeof rawShorts['showHomeShelf'] === 'boolean') {
+        merged.shorts!.showHomeShelf = rawShorts['showHomeShelf'];
+    }
+
+    const label = getTrimmedString(rawShorts, 'label');
+    if (label) {
+        merged.shorts!.label = label;
+    }
+
+    const sourceIds = sanitizeNormalizedIdArray(rawShorts['sourceLibraryIds']);
+    if (sourceIds) {
+        merged.shorts!.sourceLibraryIds = sourceIds;
+    }
 }
 
 function mergeStatusFeed(rawFeed: unknown, merged: YouTubeWebConfig): void {
@@ -349,6 +405,7 @@ function mergeConfig(raw: unknown): YouTubeWebConfig {
     }
 
     mergeStatusFeed(raw['statusFeed'], merged);
+    mergeShortsConfig(raw['shorts'], merged);
     return merged;
 }
 

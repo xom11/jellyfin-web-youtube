@@ -27,13 +27,21 @@ import {
 import { matchStatusKey } from '../utils/configMatcher';
 import { getWatchProgress } from '../utils/formatting';
 import { isJellyfinItem4K, normalizeId } from '../utils/platform';
+import {
+    buildShortsQueueWindow,
+    isJellyfinItemShort,
+    type VideoFormatFilterValue
+} from '../utils/shorts';
+import { isVietnameseLocale } from '../utils/videoFeed';
 
+import { FormatFilterBar } from './FormatFilterBar';
 import { StatusFilterBar, type StatusFilterValue } from './StatusFilterBar';
 
 const BATCH_LIMIT = 80;
 const SCAN_DEBOUNCE_MS = 80;
 const FLOATING_BAR_ID = 'jf-yt-floating-status-filter';
 const SESSION_LIST_STATUS_KEY = 'jfYtListStatusFilter';
+const SESSION_LIST_FORMAT_KEY = 'jfYtListFormatFilter';
 
 const VIDEO_TYPES = ['Video', 'Movie', 'Episode', 'MusicVideo'];
 const LIBRARY_ROUTE_PREFIXES = [
@@ -49,6 +57,7 @@ const LIBRARY_ROUTE_PREFIXES = [
 
 interface CachedItemMeta {
     is4K: boolean;
+    isShort: boolean;
     path: string;
     pct: number;
 }
@@ -61,6 +70,7 @@ let mountCount = 0;
 let currentConfig: YouTubeWebConfig = getCachedYouTubeConfig();
 let currentFeed: StatusFeedState = getCachedStatusFeed();
 let activeFilter: StatusFilterValue = readListFilter();
+let activeFormatFilter: VideoFormatFilterValue = readListFormatFilter();
 let scanTimer: number | null = null;
 let pollTimer: number | null = null;
 let polledFeedUrl = '';
@@ -86,6 +96,26 @@ function readListFilter(): StatusFilterValue {
 function writeListFilter(next: StatusFilterValue): void {
     try {
         window.sessionStorage.setItem(SESSION_LIST_STATUS_KEY, next);
+    } catch {
+        // Ignore restricted storage
+    }
+}
+
+function readListFormatFilter(): VideoFormatFilterValue {
+    try {
+        const stored = window.sessionStorage.getItem(SESSION_LIST_FORMAT_KEY);
+        if (stored === 'all' || stored === 'long' || stored === 'short') {
+            return stored;
+        }
+    } catch {
+        // Ignore restricted storage
+    }
+    return 'all';
+}
+
+function writeListFormatFilter(next: VideoFormatFilterValue): void {
+    try {
+        window.sessionStorage.setItem(SESSION_LIST_FORMAT_KEY, next);
     } catch {
         // Ignore restricted storage
     }
@@ -133,7 +163,7 @@ function isVideoCardElement(card: Element): boolean {
 }
 
 function shouldSkipDirectPlayClick(target: HTMLElement): boolean {
-    if (target.closest('.jf-yt-home-root')) {
+    if (target.closest('.jf-yt-home-root, .jf-shorts-root')) {
         return true;
     }
     if (target.closest('button, input, .emby-checkbox, .cardOverlayButton-br, .itemSelectionPanel')) {
@@ -144,6 +174,40 @@ function shouldSkipDirectPlayClick(target: HTMLElement): boolean {
     }
     const selectionPanel = document.querySelector('.selectionCommandsPanel:not(.hide)');
     return Boolean(selectionPanel);
+}
+
+function isCardConfirmedShort(card: Element): boolean {
+    if (card.getAttribute('data-yt-format') === 'short') {
+        return true;
+    }
+    const normId = normalizeId(card.getAttribute('data-id'));
+    return Boolean(normId && metadataCache.get(normId)?.isShort);
+}
+
+function collectVisibleShortIds(): string[] {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const allCards = document.querySelectorAll('.card');
+
+    for (const c of Array.from(allCards)) {
+        if (
+            c.closest('.jf-yt-home-root, .jf-shorts-root')
+            || c.classList.contains('jf-yt-filtered-out')
+            || !isVideoCardElement(c)
+            || !isCardConfirmedShort(c)
+        ) {
+            continue;
+        }
+        const rawId = (c.getAttribute('data-id') || '').trim();
+        const norm = normalizeId(rawId);
+        if (!rawId || !norm || seen.has(norm)) {
+            continue;
+        }
+        seen.add(norm);
+        ids.push(rawId);
+    }
+
+    return ids;
 }
 
 function handleDocumentClick(event: MouseEvent): void {
@@ -173,6 +237,24 @@ function handleDocumentClick(event: MouseEvent): void {
 
     event.preventDefault();
     event.stopPropagation();
+
+    if (isCardConfirmedShort(card)) {
+        const shortIds = collectVisibleShortIds();
+        const normClicked = normalizeId(id);
+        const clickedIndex = shortIds.findIndex(entry => normalizeId(entry) === normClicked);
+        const queue = buildShortsQueueWindow(
+            shortIds.length > 0 ? shortIds : [id],
+            Math.max(0, clickedIndex)
+        );
+        void playbackManager.play({
+            ids: queue.items,
+            startIndex: queue.startIndex,
+            serverId,
+            fullscreen: true,
+            startPositionTicks: 0
+        });
+        return;
+    }
 
     void playbackManager.play({
         ids: [id],
@@ -241,24 +323,48 @@ function syncCardProgressBar(card: Element, pct: number): void {
     scalable.appendChild(bar);
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 function createYouTubeBadgeSvg(): SVGSVGElement {
-    const svgNs = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNs, 'svg');
+    const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 17');
     svg.setAttribute('aria-hidden', 'true');
 
-    const rect = document.createElementNS(svgNs, 'rect');
+    const rect = document.createElementNS(SVG_NS, 'rect');
     rect.setAttribute('width', '24');
     rect.setAttribute('height', '17');
     rect.setAttribute('rx', '4.2');
     rect.setAttribute('fill', '#ff0033');
 
-    const path = document.createElementNS(svgNs, 'path');
+    const path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', 'M9.8 12.2V4.8L16 8.5l-6.2 3.7z');
     path.setAttribute('fill', '#ffffff');
 
     svg.appendChild(rect);
     svg.appendChild(path);
+    return svg;
+}
+
+function createShortsBadgeSvg(): SVGSVGElement {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '12');
+    svg.setAttribute('height', '12');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const outer = document.createElementNS(SVG_NS, 'path');
+    outer.setAttribute(
+        'd',
+        'M17.77 10.32l-1.2-.5L18 9.06a3.74 3.74 0 0 0-3.5-6.62L6.5 6.67A3.74 3.74 0 0 0 6.22 13.3l1.2.5-1.42.76a3.74 3.74 0 0 0 3.5 6.62l8-4.23a3.74 3.74 0 0 0 .27-6.63z'
+    );
+    outer.setAttribute('fill', '#ff0033');
+
+    const tri = document.createElementNS(SVG_NS, 'path');
+    tri.setAttribute('d', 'M10 15V9l5 3-5 3z');
+    tri.setAttribute('fill', '#ffffff');
+
+    svg.appendChild(outer);
+    svg.appendChild(tri);
     return svg;
 }
 
@@ -297,9 +403,27 @@ function syncStatusBadge(
     badgeStatus.setAttribute('aria-label', tooltip);
 }
 
+function syncShortBadge(scalable: Element, isShort: boolean): void {
+    const existing = scalable.querySelector('.jf-yt-card-badge-short') as HTMLElement | null;
+    if (!isShort) {
+        existing?.remove();
+        return;
+    }
+    if (!existing) {
+        const badge = document.createElement('span');
+        badge.className = 'jf-yt-card-badge-short';
+        badge.appendChild(createShortsBadgeSvg());
+        const text = document.createElement('span');
+        text.textContent = 'SHORTS';
+        badge.appendChild(text);
+        scalable.appendChild(badge);
+    }
+}
+
 function syncCardBadges(
     card: Element,
     is4K: boolean,
+    isShort: boolean,
     statusEntry: StatusFeedEntry | null,
     publishedLabel?: string
 ): void {
@@ -307,6 +431,8 @@ function syncCardBadges(
     if (!scalable) {
         return;
     }
+
+    syncShortBadge(scalable, isShort);
 
     let container = scalable.querySelector('.jf-yt-card-badges') as HTMLElement | null;
 
@@ -331,6 +457,12 @@ function handleFloatingFilterChange(next: StatusFilterValue): void {
     enhanceCards();
 }
 
+function handleFloatingFormatChange(next: VideoFormatFilterValue): void {
+    activeFormatFilter = next;
+    writeListFormatFilter(next);
+    enhanceCards();
+}
+
 function unmountFloatingStatusBar(): void {
     document.body?.classList.remove('jf-yt-float-visible');
     if (floatingRoot) {
@@ -343,21 +475,7 @@ function unmountFloatingStatusBar(): void {
     }
 }
 
-function syncFloatingStatusBar(
-    enabled: boolean,
-    publishedCount: number,
-    unpublishedCount: number,
-    totalCards: number
-): void {
-    const shouldShow = enabled
-        && isLibraryListRoute()
-        && (publishedCount + unpublishedCount > 0);
-
-    if (!shouldShow) {
-        unmountFloatingStatusBar();
-        return;
-    }
-
+function ensureFloatingContainer(): void {
     document.body?.classList.add('jf-yt-float-visible');
 
     if (!floatingContainer || !document.body.contains(floatingContainer)) {
@@ -368,27 +486,100 @@ function syncFloatingStatusBar(
         document.body.appendChild(floatingContainer);
         floatingRoot = createRoot(floatingContainer);
     }
+}
 
-    if (floatingRoot) {
-        const defaultAllLabel = document.documentElement.lang?.toLowerCase().startsWith('vi') ? 'Tất cả' : 'All';
-        floatingRoot.render(
-            React.createElement(StatusFilterBar, {
-                value: activeFilter,
-                onChange: handleFloatingFilterChange,
+interface FloatingBarCounts {
+    statusFeedEnabled: boolean;
+    publishedCount: number;
+    unpublishedCount: number;
+    longCount: number;
+    shortCount: number;
+    totalCards: number;
+}
+
+function buildFloatingBarChildren(
+    params: FloatingBarCounts,
+    showFormatBar: boolean,
+    showStatusBar: boolean
+): React.ReactNode[] {
+    const isVi = isVietnameseLocale();
+    const allDefaultLabel = isVi ? 'Tất cả' : 'All';
+    const children: React.ReactNode[] = [];
+
+    if (showFormatBar) {
+        children.push(
+            React.createElement(FormatFilterBar, {
+                key: 'format-filter',
+                value: activeFormatFilter,
+                onChange: handleFloatingFormatChange,
                 counts: {
-                    all: totalCards,
-                    published: publishedCount,
-                    unpublished: unpublishedCount
+                    all: params.totalCards,
+                    long: params.longCount,
+                    short: params.shortCount
                 },
-                allLabel: currentConfig.statusFeed?.allLabel || defaultAllLabel,
-                unpublishedLabel: currentConfig.statusFeed?.unpublishedLabel || 'Unpublished',
-                publishedLabel: currentConfig.statusFeed?.publishedLabel || 'Published',
-                feedLabel: currentConfig.statusFeed?.label,
-                floating: true,
+                allLabel: allDefaultLabel,
+                longLabel: isVi ? 'Video dài' : 'Videos',
+                shortLabel: 'Shorts',
                 compact: true
             })
         );
     }
+
+    if (showFormatBar && showStatusBar) {
+        children.push(
+            React.createElement('span', {
+                key: 'divider',
+                className: 'yt-floating-divider',
+                'aria-hidden': true
+            })
+        );
+    }
+
+    if (showStatusBar) {
+        children.push(
+            React.createElement(StatusFilterBar, {
+                key: 'status-filter',
+                value: activeFilter,
+                onChange: handleFloatingFilterChange,
+                counts: {
+                    all: params.totalCards,
+                    published: params.publishedCount,
+                    unpublished: params.unpublishedCount
+                },
+                allLabel: currentConfig.statusFeed?.allLabel || allDefaultLabel,
+                unpublishedLabel: currentConfig.statusFeed?.unpublishedLabel || 'Unpublished',
+                publishedLabel: currentConfig.statusFeed?.publishedLabel || 'Published',
+                feedLabel: currentConfig.statusFeed?.label,
+                compact: true
+            })
+        );
+    }
+
+    return children;
+}
+
+function syncFloatingFilterBar(params: FloatingBarCounts): void {
+    const showStatusBar = params.statusFeedEnabled && (params.publishedCount + params.unpublishedCount > 0);
+    const showFormatBar = params.shortCount > 0 && params.longCount > 0;
+
+    if (!isLibraryListRoute() || (!showStatusBar && !showFormatBar)) {
+        unmountFloatingStatusBar();
+        return;
+    }
+
+    ensureFloatingContainer();
+    if (!floatingRoot) {
+        return;
+    }
+
+    const children = buildFloatingBarChildren(params, showFormatBar, showStatusBar);
+    floatingRoot.render(
+        React.createElement(
+            'div',
+            { className: 'yt-status-filter-bar yt-status-filter-bar--floating' },
+            children
+        )
+    );
 }
 
 function markBatchFailed(batchIds: string[], exclude?: Set<string>): void {
@@ -419,6 +610,7 @@ function storeBatchItems(items: BaseItemDto[]): Set<string> {
         returnedIds.add(norm);
         metadataCache.set(norm, {
             is4K: isJellyfinItem4K(item),
+            isShort: isJellyfinItemShort(item),
             path: item.Path || '',
             pct: getWatchProgress(item).pct
         });
@@ -448,6 +640,7 @@ async function hydrateBatch(serverId: string, batchIds: string[]): Promise<void>
                 ItemFields.Path,
                 ItemFields.Width,
                 ItemFields.Height,
+                ItemFields.PrimaryImageAspectRatio,
                 ItemFields.DateCreated
             ],
             enableUserData: true
@@ -516,13 +709,18 @@ function queueCardHydration(
     pendingByServer.set(serverId, list);
 }
 
+interface CardScanMeta {
+    card: Element;
+    cardState: 'published' | 'unpublished' | null;
+    format: 'long' | 'short' | null;
+}
+
 function enhanceSingleCard(
     card: Element,
     statusFeedEnabled: boolean,
-    isListPage: boolean,
     pendingByServer: Map<string, string[]>,
     queuedInScan: Set<string>
-): 'published' | 'unpublished' | null {
+): CardScanMeta {
     const rawId = (card.getAttribute('data-id') || '').trim();
     const normId = normalizeId(rawId);
     const serverId = (card.getAttribute('data-serverid') || '').trim();
@@ -537,6 +735,14 @@ function enhanceSingleCard(
         card.removeAttribute('data-is-4k');
     }
 
+    let format: 'long' | 'short' | null = null;
+    if (cached) {
+        format = cached.isShort ? 'short' : 'long';
+        card.setAttribute('data-yt-format', format);
+    } else {
+        card.removeAttribute('data-yt-format');
+    }
+
     const progressPct = cached && cached.pct > 0 ? cached.pct : getExistingProgressPct(card);
     syncCardProgressBar(card, progressPct);
 
@@ -549,17 +755,23 @@ function enhanceSingleCard(
         card.removeAttribute('data-yt-state');
     }
 
-    const shouldFilterOut = Boolean(
-        statusFeedEnabled
-        && isListPage
-        && cardState
-        && activeFilter !== 'all'
-        && activeFilter !== cardState
-    );
-    card.classList.toggle('jf-yt-filtered-out', shouldFilterOut);
+    syncCardBadges(card, is4K, format === 'short', statusEntry, currentConfig.statusFeed?.publishedLabel);
+    return { card, cardState, format };
+}
 
-    syncCardBadges(card, is4K, statusEntry, currentConfig.statusFeed?.publishedLabel);
-    return cardState;
+function applyCardFilters(
+    scannedCards: CardScanMeta[],
+    statusFeedEnabled: boolean,
+    isListPage: boolean,
+    applyFormatFilter: boolean
+): void {
+    const checkStatus = statusFeedEnabled && isListPage && activeFilter !== 'all';
+
+    for (const meta of scannedCards) {
+        const filteredByStatus = Boolean(checkStatus && meta.cardState && meta.cardState !== activeFilter);
+        const filteredByFormat = Boolean(applyFormatFilter && meta.format && meta.format !== activeFormatFilter);
+        meta.card.classList.toggle('jf-yt-filtered-out', filteredByStatus || filteredByFormat);
+    }
 }
 
 function enhanceCards(): void {
@@ -569,36 +781,53 @@ function enhanceCards(): void {
 
     const pendingByServer = new Map<string, string[]>();
     const queuedInScan = new Set<string>();
+    const scannedCards: CardScanMeta[] = [];
 
-    const allCards = document.querySelectorAll('.card');
     let publishedCount = 0;
     let unpublishedCount = 0;
-    let videoCardCount = 0;
+    let longCount = 0;
+    let shortCount = 0;
 
-    for (const card of Array.from(allCards)) {
-        if (card.closest('.jf-yt-home-root')) {
+    for (const card of Array.from(document.querySelectorAll('.card'))) {
+        if (card.closest('.jf-yt-home-root, .jf-shorts-root')) {
             continue;
         }
-
         if (!isVideoCardElement(card)) {
             card.classList.remove('jf-yt-filtered-out');
             continue;
         }
 
-        videoCardCount++;
-        const cardState = enhanceSingleCard(card, statusFeedEnabled, isListPage, pendingByServer, queuedInScan);
-        if (cardState === 'published') {
+        const meta = enhanceSingleCard(card, statusFeedEnabled, pendingByServer, queuedInScan);
+        scannedCards.push(meta);
+
+        if (meta.cardState === 'published') {
             publishedCount++;
-        } else if (cardState === 'unpublished') {
+        } else if (meta.cardState === 'unpublished') {
             unpublishedCount++;
         }
+
+        if (meta.format === 'short') {
+            shortCount++;
+        } else if (meta.format === 'long') {
+            longCount++;
+        }
     }
+
+    const applyFormatFilter = isListPage && shortCount > 0 && longCount > 0 && activeFormatFilter !== 'all';
+    applyCardFilters(scannedCards, statusFeedEnabled, isListPage, applyFormatFilter);
 
     if (pendingByServer.size > 0) {
         hydrateMissingMetadata(pendingByServer);
     }
 
-    syncFloatingStatusBar(statusFeedEnabled, publishedCount, unpublishedCount, videoCardCount);
+    syncFloatingFilterBar({
+        statusFeedEnabled,
+        publishedCount,
+        unpublishedCount,
+        longCount,
+        shortCount,
+        totalCards: scannedCards.length
+    });
 }
 
 function scheduleScan(): void {
@@ -703,8 +932,8 @@ export function triggerLegacyCardRefresh(): void {
 }
 
 /**
- * Mounts delegated direct-play click handling, 4K/status metadata hydration, red progress bars,
- * and floating StatusFilterBar support for legacy and upstream library card views.
+ * Mounts delegated direct-play click handling, 4K/Shorts/status metadata hydration, red progress bars,
+ * and floating StatusFilterBar + FormatFilterBar support for legacy and upstream library card views.
  */
 export function mountLegacyCardEnhancer(): () => void {
     mountCount++;

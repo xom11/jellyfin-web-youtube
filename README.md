@@ -2,14 +2,16 @@
 
 Lightweight, upgrade-friendly custom fork of [jellyfin/jellyfin-web](https://github.com/jellyfin/jellyfin-web) (`v12.4`), built as the web companion to [`xom11/jellyfin-android-youtube`](https://github.com/xom11/jellyfin-android-youtube).
 
-Current release line: **`v12.4-custom.3`** (based on `jellyfin-web v12.4`).
+Current release line: **`v12.4-custom.5`** (based on `jellyfin-web v12.4`).
 
 ## Design Philosophy
 
-- **Keep Jellyfin's original theme & UI familiar across Web and Android** with only **13 small upstream hooks** (making future `jellyfin-web` upgrades effortless to rebase).
+- **Keep Jellyfin's original theme & UI familiar across Web and Android** with only **14 small upstream hooks** (making future `jellyfin-web` upgrades effortless to rebase).
 - Keep every custom enhancement modular under `src/youtube/` and configured via optional runtime `data/config.json`.
 
 ## Selected YouTube & Usability Features
+
+- **YouTube Shorts Feed (`#/shorts`), Shelf & Format Distinction:** Automatically distinguishes Shorts (`width / height <= 0.85` & duration `<= 185s`) from long-form videos, renders an aggregated Shorts shelf on Home + dedicated `#/shorts` portrait feed page (including configured `shorts.sourceLibraryIds` such as hidden `-short` libraries), separates `Video dài` vs `Shorts` inside mixed libraries (`yt-code`), adds `SHORTS` badges with uncropped portrait thumbnails, provides `All / Videos / Shorts` filters alongside publication status filters, passes ordered Shorts queues to Android ExoPlayer / Web player, and includes `↑`/`↓`/wheel/touch-swipe/loop/speed controls on Web.
 
 - **Topic-grouped Home & Playlists preserved:** Renders **Continue Watching**, **Playlists**, and configured library sections—with 1-click leaf topic/folder cards (`#/list?parentId=...`) for nested folder libraries, clean grids for compact libraries, and horizontal video strips for larger libraries, plus optional `Published` / `Unpublished` status filters.
 - **Default newest-first sorting (`DateCreated` / `Descending`):** Enabled across modern library views, legacy folder lists (`#/list`), and shortcuts, with an idempotent one-time migration (`jf_default_sort_v1`).
