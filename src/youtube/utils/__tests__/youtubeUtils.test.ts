@@ -425,6 +425,12 @@ describe('config and statusFeed loaders', () => {
                     sections: [{ id: 'Sec-1', label: 'Section One', dividerBefore: true }],
                     statusFeed: { url: 'https://example.invalid/feed.json', pollIntervalMs: 30000, allLabel: 'Tất cả' }
                 })
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({
+                    ui: { hideContinueWatching: true }
+                })
             });
 
         vi.stubGlobal('fetch', fetchMock);
@@ -434,18 +440,32 @@ describe('config and statusFeed loaders', () => {
 
         const fallbackCfg = await loadYouTubeConfig(true);
         expect(fallbackCfg.branding?.appTitle).toBe(DEFAULT_YOUTUBE_CONFIG.branding?.appTitle);
+        expect(fallbackCfg.ui?.hideContinueWatching).toBe(false);
         expect(listener).not.toHaveBeenCalled();
 
         const loadedCfg = await loadYouTubeConfig(true);
         expect(loadedCfg.branding?.appTitle).toBe('DemoTube');
         expect(loadedCfg.branding?.shortTitle).toBe('YT');
-        expect(loadedCfg.ui).toEqual({ hideTopFavorites: true, hideDesktopOverflowMore: true });
+        expect(loadedCfg.ui).toEqual({
+            hideTopFavorites: true,
+            hideDesktopOverflowMore: true,
+            hideContinueWatching: false
+        });
         expect(loadedCfg.hiddenLibraryIds).toEqual(['libhide1']);
         expect(loadedCfg.sections?.[0]?.id).toBe('sec1');
         expect(loadedCfg.sections?.[0]?.dividerBefore).toBe(true);
         expect(loadedCfg.statusFeed?.allLabel).toBe('Tất cả');
         expect(getCachedYouTubeConfig().branding?.appTitle).toBe('DemoTube');
         expect(listener).toHaveBeenCalledTimes(1);
+
+        const hiddenCwCfg = await loadYouTubeConfig(true);
+        expect(hiddenCwCfg.ui).toEqual({
+            hideTopFavorites: false,
+            hideDesktopOverflowMore: false,
+            hideContinueWatching: true
+        });
+        expect(DEFAULT_YOUTUBE_CONFIG.ui?.hideContinueWatching).toBe(false);
+        expect(listener).toHaveBeenCalledTimes(2);
 
         unsubscribe();
     });

@@ -131,4 +131,28 @@ describe('shorts detection and queue helpers', () => {
         });
         expect(DEFAULT_YOUTUBE_CONFIG.shorts?.enabled).toBe(true);
     });
+
+    it('merges disabled shorts flags cleanly in config.ts', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                ui: { hideContinueWatching: true },
+                shorts: {
+                    enabled: false,
+                    showInNav: false,
+                    showHomeShelf: false
+                }
+            })
+        }));
+
+        const cfg = await loadYouTubeConfig(true);
+        expect(cfg.ui?.hideContinueWatching).toBe(true);
+        expect(cfg.shorts).toEqual({
+            enabled: false,
+            showInNav: false,
+            showHomeShelf: false,
+            label: 'Shorts',
+            sourceLibraryIds: []
+        });
+    });
 });

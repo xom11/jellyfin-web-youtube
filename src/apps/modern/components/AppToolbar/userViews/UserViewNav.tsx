@@ -22,7 +22,7 @@ import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
 import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
 import { ShortsNavIcon } from 'youtube/components/ShortsGlyph';
-import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
+import { useYouTubeConfigStatus } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
 import UserViewsMenu from './UserViewsMenu';
@@ -66,7 +66,7 @@ const UserViewNav = () => {
     const collectionType = searchParams.get('collectionType');
     const { activeTab } = useCurrentTab();
     const { menuLinks } = useWebConfig();
-    const ytConfig = useYouTubeConfig();
+    const { config: ytConfig, loaded: isYtConfigLoaded } = useYouTubeConfigStatus();
 
     const isExtraLargeScreen = useMediaQuery((t: Theme) => t.breakpoints.up('xl'));
     const isLargeScreen = useMediaQuery((t: Theme) => t.breakpoints.up('lg'));
@@ -150,7 +150,7 @@ const UserViewNav = () => {
         getCurrentUserView(visibleViews, location.pathname, libraryId || ancestorLibraryId, collectionType, activeTab)
     ), [ activeTab, collectionType, libraryId, ancestorLibraryId, location.pathname, visibleViews ]);
 
-    const isShortsEnabled = ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
+    const isShortsEnabled = isYtConfigLoaded && ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
     const isShortsSelected = location.pathname === '/shorts';
     const shortsLabel = ytConfig.shorts?.label || 'Shorts';
     const shortsButtonStyle = useMemo(() => ({

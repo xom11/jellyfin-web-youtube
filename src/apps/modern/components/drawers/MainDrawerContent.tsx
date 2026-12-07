@@ -19,7 +19,7 @@ import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
 import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
 import { ShortsNavIcon } from 'youtube/components/ShortsGlyph';
-import { useYouTubeConfig } from 'youtube/hooks/useYouTubeConfig';
+import { useYouTubeConfigStatus } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
 import DrawerHeaderLink from './DrawerHeaderLink';
@@ -29,7 +29,7 @@ const MainDrawerContent = () => {
     const location = useLocation();
     const { data: userViewsData } = useUserViews({ userId: user?.Id });
     const webConfig = useWebConfig();
-    const ytConfig = useYouTubeConfig();
+    const { config: ytConfig, loaded: isYtConfigLoaded } = useYouTubeConfigStatus();
 
     const userViewEntries = useMemo(() => {
         const rawViews = userViewsData?.Items || [];
@@ -44,7 +44,7 @@ const MainDrawerContent = () => {
     }, [ userViewsData, ytConfig ]);
 
     const isHomeSelected = location.pathname === '/home' && (!location.search || location.search === '?tab=0');
-    const isShortsEnabled = ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
+    const isShortsEnabled = isYtConfigLoaded && ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
     const isShortsSelected = location.pathname === '/shorts';
     const shortsLabel = ytConfig.shorts?.label || 'Shorts';
 

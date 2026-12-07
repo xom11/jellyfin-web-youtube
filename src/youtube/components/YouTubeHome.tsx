@@ -21,8 +21,9 @@ import globalize from 'lib/globalize';
 import Events from 'utils/events';
 import { queryClient } from 'utils/query/queryClient';
 
+import { type YouTubeWebConfig } from '../config';
 import { useStatusFeed } from '../hooks/useStatusFeed';
-import { useYouTubeConfig } from '../hooks/useYouTubeConfig';
+import { useYouTubeConfigStatus } from '../hooks/useYouTubeConfig';
 import { type StatusFeedEntry, formatStatusTooltip, getItemStatusInfo } from '../statusFeed';
 import {
     type ResolvedLibraryAppearance,
@@ -142,7 +143,7 @@ function getCategoryStyle(appearance: ResolvedLibraryAppearance): React.CSSPrope
 function computeTopicStatusStats(
     topic: LeafTopicEntry,
     isStatusFeedActive: boolean,
-    config: ReturnType<typeof useYouTubeConfig>,
+    config: YouTubeWebConfig,
     statusFeed: ReturnType<typeof useStatusFeed>
 ): { total: number; pub: number; unpub: number } {
     const total = topic.videoPaths.length || topic.count || 0;
@@ -206,7 +207,7 @@ function collectKnownItems(
 function collectExtraShortsLibraries(
     userItems: BaseItemDto[],
     visibleLibraries: VisibleLibraryEntry[],
-    config: ReturnType<typeof useYouTubeConfig>
+    config: YouTubeWebConfig
 ): VisibleLibraryEntry[] {
     if (config.shorts?.enabled === false) {
         return [];
@@ -300,33 +301,46 @@ function claimUniqueId(seenIds: Set<string>, id: string | null | undefined): boo
     return true;
 }
 
-function computeFormatCounts(
-    librarySections: SectionRenderItem[],
-    extraShortEntries: EnrichedVideoEntry[]
-): { all: number; long: number; short: number } {
+function collectUniqueSectionVideos(librarySections: SectionRenderItem[]): { videos: BaseItemDto[]; seenIds: Set<string> } {
     const seenIds = new Set<string>();
-    let longCount = 0;
-    let shortCount = 0;
+    const videos: BaseItemDto[] = [];
 
     for (const sec of librarySections) {
         if (sec.entry.isPlaylists || !sec.data) {
             continue;
         }
         for (const video of sec.data.allVideos) {
-            if (!claimUniqueId(seenIds, video.Id)) {
-                continue;
-            }
-            if (isJellyfinItemShort(video)) {
-                shortCount++;
-            } else {
-                longCount++;
+            if (claimUniqueId(seenIds, video.Id)) {
+                videos.push(video);
             }
         }
     }
 
-    for (const extra of extraShortEntries) {
-        if (claimUniqueId(seenIds, extra.item.Id)) {
+    return { videos, seenIds };
+}
+
+export function computeFormatCounts(
+    librarySections: SectionRenderItem[],
+    extraShortEntries: EnrichedVideoEntry[],
+    shortsEnabled = true
+): { all: number; long: number; short: number } {
+    const { videos, seenIds } = collectUniqueSectionVideos(librarySections);
+    let longCount = 0;
+    let shortCount = 0;
+
+    for (const video of videos) {
+        if (shortsEnabled && isJellyfinItemShort(video)) {
             shortCount++;
+        } else {
+            longCount++;
+        }
+    }
+
+    if (shortsEnabled) {
+        for (const extra of extraShortEntries) {
+            if (claimUniqueId(seenIds, extra.item.Id)) {
+                shortCount++;
+            }
         }
     }
 
@@ -342,23 +356,24 @@ function resolveHomeCardPlayPayload(
     queueScope: string | undefined,
     queueIndex: number,
     filteredAggregatedShorts: EnrichedVideoEntry[],
-    libraryShortsQueues: Map<string, BaseItemDto[]>
+    libraryShortsQueues: Map<string, BaseItemDto[]>,
+    shortsEnabled = true
 ): { items: BaseItemDto[]; startIndex?: number; startPositionTicks: number } {
-    if (queueScope === 'home-shorts' && queueIndex >= 0) {
+    if (shortsEnabled && queueScope === 'home-shorts' && queueIndex >= 0) {
         const queue = buildShortsQueueWindow(filteredAggregatedShorts.map(e => e.item), queueIndex);
         if (queue.items.length > 0) {
             return { items: queue.items, startIndex: queue.startIndex, startPositionTicks: 0 };
         }
     }
 
-    const libShorts = queueScope && queueIndex >= 0 ? libraryShortsQueues.get(queueScope) : undefined;
+    const libShorts = shortsEnabled && queueScope && queueIndex >= 0 ? libraryShortsQueues.get(queueScope) : undefined;
     if (libShorts && queueIndex < libShorts.length) {
         const queue = buildShortsQueueWindow(libShorts, queueIndex);
         return { items: queue.items, startIndex: queue.startIndex, startPositionTicks: 0 };
     }
 
     const progress = getWatchProgress(item);
-    if (isJellyfinItemShort(item) && filteredAggregatedShorts.length > 0) {
+    if (shortsEnabled && isJellyfinItemShort(item) && filteredAggregatedShorts.length > 0) {
         const itemNorm = normalizeId(item.Id);
         const tail = filteredAggregatedShorts.map(e => e.item).filter(s => normalizeId(s.Id) !== itemNorm);
         const queue = buildShortsQueueWindow([item, ...tail], 0);
@@ -373,7 +388,7 @@ function computeStatusCounts(
     extraShortEntries: EnrichedVideoEntry[],
     formatFilter: VideoFormatFilterValue,
     isStatusFeedActive: boolean,
-    config: ReturnType<typeof useYouTubeConfig>,
+    config: YouTubeWebConfig,
     statusFeed: ReturnType<typeof useStatusFeed>
 ): { all: number; published: number; unpublished: number } {
     const seenIds = new Set<string>();
@@ -757,8 +772,12 @@ const SHORTS_SECTION_STYLE = {
     ['--jf-hl-strong' as string]: '#ff6b6b'
 };
 
-function shouldShowResumeSection(entryCount: number, statusFilter: StatusFilterValue): boolean {
-    return entryCount > 0 && statusFilter === 'all';
+export function shouldShowResumeSection(
+    entryCount: number,
+    statusFilter: StatusFilterValue,
+    hideContinueWatching = false
+): boolean {
+    return !hideContinueWatching && entryCount > 0 && statusFilter === 'all';
 }
 
 const HomeResumeSection: FC<HomeResumeSectionProps> = ({
@@ -900,7 +919,7 @@ interface TopicCardsGridProps {
     defaultServerId: string;
     isStatusFeedActive: boolean;
     statusFilter: StatusFilterValue;
-    config: ReturnType<typeof useYouTubeConfig>;
+    config: YouTubeWebConfig;
     statusFeed: ReturnType<typeof useStatusFeed>;
 }
 
@@ -1055,7 +1074,7 @@ type EnrichFn = (
 ) => EnrichedVideoEntry;
 
 type StatusFeedData = ReturnType<typeof useStatusFeed>;
-type YouTubeConfigData = ReturnType<typeof useYouTubeConfig>;
+type YouTubeConfigData = YouTubeWebConfig;
 
 function buildVisibleLibraries(
     items: BaseItemDto[],
@@ -1167,6 +1186,10 @@ function buildLibraryShortsQueues(params: {
 }): Map<string, BaseItemDto[]> {
     const { librarySections, isStatusFeedActive, config, statusFeed, matchesStatus } = params;
     const map = new Map<string, BaseItemDto[]>();
+
+    if (config.shorts?.enabled === false) {
+        return map;
+    }
 
     for (const sec of librarySections) {
         if (sec.entry.isPlaylists || !sec.data) {
@@ -1365,6 +1388,7 @@ interface FlatLibrarySectionProps {
     defaultServerId: string;
     statusFilter: StatusFilterValue;
     formatFilter: VideoFormatFilterValue;
+    isShortsEnabled: boolean;
     viewAllLabel: string;
     publishedLabel?: string;
     buildEnrichedEntry: EnrichFn;
@@ -1381,6 +1405,7 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
     defaultServerId,
     statusFilter,
     formatFilter,
+    isShortsEnabled,
     viewAllLabel,
     publishedLabel,
     buildEnrichedEntry,
@@ -1391,8 +1416,12 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
     const statusMatched = data.allVideos
         .map(v => buildEnrichedEntry(v, entry))
         .filter(ev => matchesStatus(ev.statusState));
-    const longEntries = formatFilter === 'short' ? [] : statusMatched.filter(ev => !ev.isShort);
-    const shortEntries = formatFilter === 'long' ? [] : statusMatched.filter(ev => ev.isShort);
+    const longEntries = isShortsEnabled && formatFilter === 'short' ?
+        [] :
+        statusMatched.filter(ev => !ev.isShort);
+    const shortEntries = !isShortsEnabled || formatFilter === 'long' ?
+        [] :
+        statusMatched.filter(ev => ev.isShort);
 
     if (longEntries.length === 0 && shortEntries.length === 0) {
         return null;
@@ -1404,7 +1433,7 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
         longEntries.length,
         shortEntries.length,
         data.totalCount,
-        statusFilter !== 'all' || formatFilter !== 'all'
+        statusFilter !== 'all' || (isShortsEnabled && formatFilter !== 'all')
     );
     const queueScope = `lib-${entry.appearance.id}`;
 
@@ -1531,7 +1560,8 @@ function runHomeCardPlay(
     event: React.MouseEvent<HTMLAnchorElement>,
     allKnownItemsById: Map<string, BaseItemDto>,
     filteredAggregatedShorts: EnrichedVideoEntry[],
-    libraryShortsQueues: Map<string, BaseItemDto[]>
+    libraryShortsQueues: Map<string, BaseItemDto[]>,
+    shortsEnabled: boolean
 ): void {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
         return;
@@ -1551,7 +1581,8 @@ function runHomeCardPlay(
         queueScope,
         queueIndex,
         filteredAggregatedShorts,
-        libraryShortsQueues
+        libraryShortsQueues,
+        shortsEnabled
     );
 
     void playbackManager.play({
@@ -1657,6 +1688,7 @@ function renderSingleLibrarySection(params: {
             defaultServerId={defaultServerId}
             statusFilter={statusFilter}
             formatFilter={formatFilter}
+            isShortsEnabled={config.shorts?.enabled !== false}
             viewAllLabel={viewAllLabel}
             publishedLabel={config.statusFeed?.publishedLabel}
             buildEnrichedEntry={buildEnrichedEntry}
@@ -1710,7 +1742,12 @@ function buildHomeSectionElements(params: {
         onContextMenu
     } = params;
 
-    const resumeSectionEl = shouldShowResumeSection(resumeEntries.length, statusFilter) ? (
+    const hideContinueWatching = Boolean(config.ui?.hideContinueWatching);
+    const isShortsEnabled = config.shorts?.enabled !== false;
+    const effectiveFormatFilter: VideoFormatFilterValue = isShortsEnabled ? formatFilter : 'all';
+
+    const showResume = shouldShowResumeSection(resumeEntries.length, statusFilter, hideContinueWatching);
+    const resumeSectionEl = showResume ? (
         <HomeResumeSection
             key='section-resume'
             entries={resumeEntries}
@@ -1723,9 +1760,9 @@ function buildHomeSectionElements(params: {
         />
     ) : null;
 
-    const showShortsShelf = config.shorts?.enabled !== false
+    const showShortsShelf = isShortsEnabled
         && config.shorts?.showHomeShelf !== false
-        && formatFilter !== 'long'
+        && effectiveFormatFilter !== 'long'
         && filteredAggregatedShorts.length > 0;
     const shortsShelfEl = showShortsShelf ? (
         <AggregatedShortsSection
@@ -1745,7 +1782,7 @@ function buildHomeSectionElements(params: {
         playlistSection?.data
         && playlistSection.data.playlists.length > 0
         && statusFilter === 'all'
-        && formatFilter !== 'short'
+        && effectiveFormatFilter !== 'short'
     );
     const playlistsEl = showPlaylists && playlistSection ? (
         <PlaylistsSection
@@ -1764,7 +1801,7 @@ function buildHomeSectionElements(params: {
         defaultServerId,
         isStatusFeedActive,
         statusFilter,
-        formatFilter,
+        formatFilter: effectiveFormatFilter,
         viewAllLabel: tViewAll,
         config,
         statusFeed,
@@ -1776,7 +1813,7 @@ function buildHomeSectionElements(params: {
     }));
 
     return (
-        formatFilter === 'short' ?
+        effectiveFormatFilter === 'short' ?
             [ resumeSectionEl, shortsShelfEl, ...librarySectionEls ] :
             [ resumeSectionEl, playlistsEl, shortsShelfEl, ...librarySectionEls ]
     ).filter((el): el is React.JSX.Element => Boolean(el));
@@ -1784,11 +1821,15 @@ function buildHomeSectionElements(params: {
 
 export const YouTubeHome: FC = () => {
     const { api, user, __legacyApiClient__ } = useApi();
-    const config = useYouTubeConfig();
+    const { config, loaded: isConfigLoaded } = useYouTubeConfigStatus();
     const statusFeed = useStatusFeed(config);
     const { data: userViewsData, isPending: isViewsPending } = useUserViews({ userId: user?.Id });
     const [ statusFilter, setStatusFilter ] = useState<StatusFilterValue>(() => readInitialStatusFilter());
     const [ formatFilter, setFormatFilter ] = useState<VideoFormatFilterValue>(() => readInitialFormatFilter());
+
+    const hideContinueWatching = Boolean(config.ui?.hideContinueWatching);
+    const isShortsEnabled = config.shorts?.enabled !== false;
+    const effectiveFormatFilter: VideoFormatFilterValue = isShortsEnabled ? formatFilter : 'all';
 
     const isVi = isVietnameseLocale();
     const tContinueWatching = globalize.translate('HeaderContinueWatching') || (isVi ? 'Tiếp tục xem' : 'Continue Watching');
@@ -1819,10 +1860,12 @@ export const YouTubeHome: FC = () => {
         [ config.hiddenLibraryIds ]
     );
 
-    const extraShortsLibraries = useMemo<VisibleLibraryEntry[]>(
-        () => collectExtraShortsLibraries(userViewsData?.Items || [], visibleLibraries, config),
-        [ config, userViewsData, visibleLibraries ]
-    );
+    const extraShortsLibraries = useMemo<VisibleLibraryEntry[]>(() => {
+        if (!isConfigLoaded || !isShortsEnabled) {
+            return [];
+        }
+        return collectExtraShortsLibraries(userViewsData?.Items || [], visibleLibraries, config);
+    }, [ config, isConfigLoaded, isShortsEnabled, userViewsData, visibleLibraries ]);
 
     const extraShortsIdSet = useMemo(
         () => buildNormalizedIdSet(extraShortsLibraries.map(entry => entry.lib.Id)),
@@ -1843,7 +1886,7 @@ export const YouTubeHome: FC = () => {
         queries: extraShortsLibraries.map(entry => ({
             queryKey: ['YouTubeHome', 'ExtraShorts', user?.Id, entry.lib.Id],
             queryFn: async ({ signal }: { signal: AbortSignal }) => fetchExtraShortsOrEmpty(api, user?.Id, entry.lib.Id, signal),
-            enabled: Boolean(api && user?.Id && entry.lib.Id),
+            enabled: Boolean(api && user?.Id && entry.lib.Id && isConfigLoaded && isShortsEnabled),
             staleTime: 60000,
             refetchOnWindowFocus: false
         }))
@@ -1852,7 +1895,7 @@ export const YouTubeHome: FC = () => {
     const resumeQuery = useQuery({
         queryKey: ['YouTubeHome', 'Resume', user?.Id],
         queryFn: async ({ signal }) => fetchHomeResumeItems(api, user?.Id, signal),
-        enabled: Boolean(api && user?.Id),
+        enabled: Boolean(api && user?.Id && isConfigLoaded && !hideContinueWatching),
         staleTime: 60000,
         refetchOnWindowFocus: false
     });
@@ -1886,9 +1929,9 @@ export const YouTubeHome: FC = () => {
             appearance: libEntry.appearance,
             statusInfo: st.statusInfo,
             statusState: st.statusState,
-            isShort: Boolean(forceShort) || isJellyfinItemShort(item)
+            isShort: isShortsEnabled && (Boolean(forceShort) || isJellyfinItemShort(item))
         };
-    }, [ config, isStatusFeedActive, statusFeed ]);
+    }, [ config, isShortsEnabled, isStatusFeedActive, statusFeed ]);
 
     const libByIdMap = useMemo(
         () => buildLibByIdMap(visibleLibraries, extraShortsLibraries),
@@ -1901,12 +1944,14 @@ export const YouTubeHome: FC = () => {
     );
 
     const extraShortEntries = useMemo<EnrichedVideoEntry[]>(
-        () => buildExtraShortEntries(
-            extraShortsLibraries,
-            extraShortsQueries.map(q => q.data),
-            buildEnrichedEntry
-        ),
-        [ buildEnrichedEntry, extraShortsLibraries, extraShortsQueries ]
+        () => (isConfigLoaded && isShortsEnabled ?
+            buildExtraShortEntries(
+                extraShortsLibraries,
+                extraShortsQueries.map(q => q.data),
+                buildEnrichedEntry
+            ) :
+            []),
+        [ buildEnrichedEntry, extraShortsLibraries, extraShortsQueries, isConfigLoaded, isShortsEnabled ]
     );
 
     const aggregatedShorts = useMemo<EnrichedVideoEntry[]>(
@@ -1914,9 +1959,9 @@ export const YouTubeHome: FC = () => {
             librarySections,
             extraShortEntries,
             buildEnrichedEntry,
-            config.shorts?.enabled !== false
+            isConfigLoaded && isShortsEnabled
         ),
-        [ buildEnrichedEntry, config.shorts?.enabled, extraShortEntries, librarySections ]
+        [ buildEnrichedEntry, extraShortEntries, isConfigLoaded, isShortsEnabled, librarySections ]
     );
 
     const matchesStatus = useCallback(
@@ -1925,19 +1970,22 @@ export const YouTubeHome: FC = () => {
     );
 
     const matchesFormat = useCallback((isShort: boolean) => {
-        if (formatFilter === 'all') {
+        if (!isShortsEnabled || effectiveFormatFilter === 'all') {
             return true;
         }
-        return formatFilter === 'short' ? isShort : !isShort;
-    }, [ formatFilter ]);
+        return effectiveFormatFilter === 'short' ? isShort : !isShort;
+    }, [ effectiveFormatFilter, isShortsEnabled ]);
 
     const filteredAggregatedShorts = useMemo(
         () => aggregatedShorts.filter(entry => matchesStatus(entry.statusState)),
         [ aggregatedShorts, matchesStatus ]
     );
 
-    const resumeEntries = useMemo<EnrichedVideoEntry[]>(
-        () => buildResumeEntries({
+    const resumeEntries = useMemo<EnrichedVideoEntry[]>(() => {
+        if (!isConfigLoaded || hideContinueWatching) {
+            return [];
+        }
+        return buildResumeEntries({
             rawItems: resumeQuery.data || [],
             hiddenSet,
             extraShortsIdSet,
@@ -1945,25 +1993,34 @@ export const YouTubeHome: FC = () => {
             fallbackLibEntry,
             buildEnrichedEntry,
             matchesFormat
-        }),
-        [ buildEnrichedEntry, extraShortsIdSet, fallbackLibEntry, hiddenSet, libByIdMap, matchesFormat, resumeQuery.data ]
-    );
+        });
+    }, [
+        buildEnrichedEntry,
+        extraShortsIdSet,
+        fallbackLibEntry,
+        hiddenSet,
+        hideContinueWatching,
+        isConfigLoaded,
+        libByIdMap,
+        matchesFormat,
+        resumeQuery.data
+    ]);
 
     const formatCounts = useMemo(
-        () => computeFormatCounts(librarySections, extraShortEntries),
-        [ extraShortEntries, librarySections ]
+        () => computeFormatCounts(librarySections, extraShortEntries, isShortsEnabled),
+        [ extraShortEntries, isShortsEnabled, librarySections ]
     );
 
     const statusCounts = useMemo(
         () => computeStatusCounts(
             librarySections,
             extraShortEntries,
-            formatFilter,
+            effectiveFormatFilter,
             isStatusFeedActive,
             config,
             statusFeed
         ),
-        [ config, extraShortEntries, formatFilter, isStatusFeedActive, librarySections, statusFeed ]
+        [ config, effectiveFormatFilter, extraShortEntries, isStatusFeedActive, librarySections, statusFeed ]
     );
 
     const libraryShortsQueues = useMemo(
@@ -1993,14 +2050,15 @@ export const YouTubeHome: FC = () => {
     }, []);
 
     const handleCardPlayClick = useCallback((event: React.MouseEvent<HTMLAnchorElement>) => {
-        runHomeCardPlay(event, allKnownItemsById, filteredAggregatedShorts, libraryShortsQueues);
-    }, [ allKnownItemsById, filteredAggregatedShorts, libraryShortsQueues ]);
+        runHomeCardPlay(event, allKnownItemsById, filteredAggregatedShorts, libraryShortsQueues, isShortsEnabled);
+    }, [ allKnownItemsById, filteredAggregatedShorts, isShortsEnabled, libraryShortsQueues ]);
 
     const handleCardMenuClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
         runHomeCardMenu(event, allKnownItemsById, user);
     }, [ allKnownItemsById, user ]);
 
-    const isInitialLoading = isViewsPending
+    const isInitialLoading = !isConfigLoaded
+        || isViewsPending
         || (visibleLibraries.length > 0 && sectionQueries.every(q => q.isPending && !q.data));
 
     if (isInitialLoading) {
@@ -2015,7 +2073,7 @@ export const YouTubeHome: FC = () => {
         );
     }
 
-    const hasBothFormats = formatCounts.long > 0 && formatCounts.short > 0;
+    const hasBothFormats = isShortsEnabled && formatCounts.long > 0 && formatCounts.short > 0;
     const showStatusBar = isStatusFeedActive
         && (statusCounts.published + statusCounts.unpublished > 0 || statusFilter !== 'all');
     const sectionsOut = buildHomeSectionElements({
@@ -2025,7 +2083,7 @@ export const YouTubeHome: FC = () => {
         statusFeed,
         isStatusFeedActive,
         statusFilter,
-        formatFilter,
+        formatFilter: effectiveFormatFilter,
         resumeEntries,
         filteredAggregatedShorts,
         playlistSection,
@@ -2046,7 +2104,7 @@ export const YouTubeHome: FC = () => {
                 <HomeTopFilters
                     hasBothFormats={hasBothFormats}
                     showStatusBar={showStatusBar}
-                    formatFilter={formatFilter}
+                    formatFilter={effectiveFormatFilter}
                     statusFilter={statusFilter}
                     formatCounts={formatCounts}
                     statusCounts={statusCounts}

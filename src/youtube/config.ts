@@ -40,6 +40,7 @@ export interface BrandingConfig {
 export interface YouTubeUiConfig {
     hideTopFavorites?: boolean;
     hideDesktopOverflowMore?: boolean;
+    hideContinueWatching?: boolean;
 }
 
 export interface ShortsConfig {
@@ -66,7 +67,8 @@ export const DEFAULT_YOUTUBE_CONFIG: YouTubeWebConfig = {
     },
     ui: {
         hideTopFavorites: false,
-        hideDesktopOverflowMore: false
+        hideDesktopOverflowMore: false,
+        hideContinueWatching: false
     },
     hiddenLibraryIds: [],
     sections: [],
@@ -120,7 +122,8 @@ function cloneDefaultConfig(): YouTubeWebConfig {
         },
         ui: {
             hideTopFavorites: Boolean(DEFAULT_YOUTUBE_CONFIG.ui?.hideTopFavorites),
-            hideDesktopOverflowMore: Boolean(DEFAULT_YOUTUBE_CONFIG.ui?.hideDesktopOverflowMore)
+            hideDesktopOverflowMore: Boolean(DEFAULT_YOUTUBE_CONFIG.ui?.hideDesktopOverflowMore),
+            hideContinueWatching: Boolean(DEFAULT_YOUTUBE_CONFIG.ui?.hideContinueWatching)
         },
         hiddenLibraryIds: [],
         sections: [],
@@ -388,6 +391,9 @@ function mergeUiConfig(rawUi: unknown, merged: YouTubeWebConfig): void {
     if (typeof rawUi['hideDesktopOverflowMore'] === 'boolean') {
         merged.ui!.hideDesktopOverflowMore = rawUi['hideDesktopOverflowMore'];
     }
+    if (typeof rawUi['hideContinueWatching'] === 'boolean') {
+        merged.ui!.hideContinueWatching = rawUi['hideContinueWatching'];
+    }
 }
 
 function mergeConfig(raw: unknown): YouTubeWebConfig {
@@ -421,6 +427,10 @@ function notifyListeners(config: YouTubeWebConfig): void {
 
 export function getCachedYouTubeConfig(): YouTubeWebConfig {
     return cachedConfig;
+}
+
+export function hasYouTubeConfigLoaded(): boolean {
+    return hasLoaded;
 }
 
 export function subscribeYouTubeConfig(listener: (cfg: YouTubeWebConfig) => void): () => void {

@@ -4,6 +4,7 @@ import { playbackManager } from 'components/playback/playbackmanager';
 import { history as routerHistory } from 'RootAppRouter';
 import Events from 'utils/events';
 
+import { getCachedYouTubeConfig, subscribeYouTubeConfig } from '../config';
 import { isMiniPlayerActive } from '../miniPlayerBus';
 import { isNativeAndroidShell, isVideoRoute } from '../utils/platform';
 import { isJellyfinItemShort, SHORT_MAX_ASPECT_RATIO } from '../utils/shorts';
@@ -106,6 +107,9 @@ function createIconSvg(pathData: string, size = 18): SVGSVGElement {
 }
 
 function isPlaybackShort(item: BaseItemDto | null, video: HTMLVideoElement | null): boolean {
+    if (getCachedYouTubeConfig().shorts?.enabled === false) {
+        return false;
+    }
     if (isJellyfinItemShort(item)) {
         return true;
     }
@@ -604,6 +608,9 @@ export function mountShortsWebPlayerController(): () => void {
     };
 
     const unlistenHistory = routerHistory.listen(scheduleRefresh);
+    const unsubscribeConfig = subscribeYouTubeConfig(() => {
+        scheduleRefresh();
+    });
     window.addEventListener('hashchange', scheduleRefresh);
     window.addEventListener('popstate', scheduleRefresh);
     window.addEventListener('viewshow', scheduleRefresh);
@@ -623,6 +630,7 @@ export function mountShortsWebPlayerController(): () => void {
     return () => {
         clearRefreshTimers();
         unlistenHistory();
+        unsubscribeConfig();
         unbindVideo();
         rail.remove();
         setActive(false);

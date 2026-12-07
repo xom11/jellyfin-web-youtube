@@ -19,7 +19,7 @@ import Events from 'utils/events';
 import { queryClient } from 'utils/query/queryClient';
 
 import { useStatusFeed } from '../hooks/useStatusFeed';
-import { useYouTubeConfig } from '../hooks/useYouTubeConfig';
+import { useYouTubeConfigStatus } from '../hooks/useYouTubeConfig';
 import { formatStatusTooltip, type StatusFeedEntry } from '../statusFeed';
 import {
     isLibraryHidden,
@@ -234,9 +234,10 @@ const ShortsCard: FC<ShortsCardProps> = ({
 
 export const ShortsPage: FC = () => {
     const { api, user, __legacyApiClient__ } = useApi();
-    const config = useYouTubeConfig();
+    const { config, loaded: isConfigLoaded } = useYouTubeConfigStatus();
     const statusFeed = useStatusFeed(config);
     const { data: userViewsData, isPending: isViewsPending } = useUserViews({ userId: user?.Id });
+    const isShortsDisabled = isConfigLoaded && config.shorts?.enabled === false;
 
     const [ sourceFilter, setSourceFilter ] = useState<string>(() => readStoredString(SESSION_SHORTS_SOURCE_KEY, 'all'));
     const [ statusFilter, setStatusFilter ] = useState<StatusFilterValue>(() => {
@@ -248,6 +249,16 @@ export const ShortsPage: FC = () => {
     const defaultServerId = __legacyApiClient__?.serverId() || '';
     const statusFeedUrl = (config.statusFeed?.url || '').trim();
     const isStatusFeedActive = Boolean(statusFeedUrl) && statusFeed.loaded;
+
+    useEffect(() => {
+        if (!isShortsDisabled) {
+            return;
+        }
+        const hash = (window.location.hash || '').toLowerCase();
+        if (hash.startsWith('#/shorts') || hash.startsWith('#!/shorts')) {
+            window.location.replace('#/home');
+        }
+    }, [ isShortsDisabled ]);
 
     useEffect(() => {
         const handleRefresh = () => {
@@ -264,6 +275,9 @@ export const ShortsPage: FC = () => {
     }, []);
 
     const sourceLibraries = useMemo<ShortsSourceLibrary[]>(() => {
+        if (!isConfigLoaded || isShortsDisabled) {
+            return [];
+        }
         const items = userViewsData?.Items || [];
         const explicitSet = new Set<string>(config.shorts?.sourceLibraryIds || []);
         const result: ShortsSourceLibrary[] = [];
@@ -287,7 +301,7 @@ export const ShortsPage: FC = () => {
 
         result.sort((a, b) => a.appearance.order - b.appearance.order);
         return result;
-    }, [ config, userViewsData ]);
+    }, [ config, isConfigLoaded, isShortsDisabled, userViewsData ]);
 
     const libraryQueries = useQueries({
         queries: sourceLibraries.map(src => ({
@@ -298,7 +312,7 @@ export const ShortsPage: FC = () => {
                 }
                 return fetchShortsForLibrary(api, user.Id, src, signal);
             },
-            enabled: Boolean(api && user?.Id && src.lib.Id),
+            enabled: Boolean(api && user?.Id && src.lib.Id && isConfigLoaded && !isShortsDisabled),
             staleTime: 60000,
             refetchOnWindowFocus: false
         }))
@@ -469,11 +483,16 @@ export const ShortsPage: FC = () => {
         });
     }, [ user, visibleShorts ]);
 
-    const isInitialLoading = isViewsPending
+    const isInitialLoading = !isConfigLoaded
+        || isViewsPending
         || (sourceLibraries.length > 0 && libraryQueries.every(q => q.isPending && !q.data));
     const showStatusBar = isStatusFeedActive
         && (statusCounts.published + statusCounts.unpublished > 0 || statusFilter !== 'all');
     const title = config.shorts?.label || 'Shorts';
+
+    if (isShortsDisabled) {
+        return null;
+    }
 
     if (isInitialLoading) {
         return (

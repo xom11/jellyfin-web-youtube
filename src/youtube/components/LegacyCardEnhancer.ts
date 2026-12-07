@@ -12,6 +12,7 @@ import { ServerConnections } from 'lib/jellyfin-apiclient';
 import {
     type YouTubeWebConfig,
     getCachedYouTubeConfig,
+    hasYouTubeConfigLoaded,
     loadYouTubeConfig,
     subscribeYouTubeConfig
 } from '../config';
@@ -179,7 +180,14 @@ function shouldSkipDirectPlayClick(target: HTMLElement): boolean {
     return Boolean(selectionPanel);
 }
 
+function isShortsEnabled(): boolean {
+    return hasYouTubeConfigLoaded() && currentConfig.shorts?.enabled !== false;
+}
+
 function isCardConfirmedShort(card: Element): boolean {
+    if (!isShortsEnabled()) {
+        return false;
+    }
     if (card.getAttribute('data-yt-format') === 'short') {
         return true;
     }
@@ -633,7 +641,7 @@ function buildFloatingBarChildren(
 
 function syncFloatingFilterBar(params: FloatingBarCounts): void {
     const showStatusBar = params.statusFeedEnabled && (params.publishedCount + params.unpublishedCount > 0);
-    const showFormatBar = params.shortCount > 0 && params.longCount > 0;
+    const showFormatBar = isShortsEnabled() && params.shortCount > 0 && params.longCount > 0;
 
     if (!isLibraryListRoute() || (!showStatusBar && !showFormatBar)) {
         unmountFloatingStatusBar();
@@ -879,8 +887,9 @@ function enhanceSingleCard(
         card.removeAttribute('data-is-4k');
     }
 
+    const shortsOn = isShortsEnabled();
     let format: 'long' | 'short' | null = null;
-    if (cached) {
+    if (cached && shortsOn) {
         format = cached.isShort ? 'short' : 'long';
         card.setAttribute('data-yt-format', format);
     } else {
@@ -957,7 +966,8 @@ function enhanceCards(): void {
         }
     }
 
-    const applyFormatFilter = isListPage && shortCount > 0 && longCount > 0 && activeFormatFilter !== 'all';
+    const shortsOn = isShortsEnabled();
+    const applyFormatFilter = isListPage && shortsOn && shortCount > 0 && longCount > 0 && activeFormatFilter !== 'all';
     applyCardFilters(scannedCards, statusFeedEnabled, isListPage, applyFormatFilter);
 
     if (pendingByServer.size > 0) {
@@ -1100,7 +1110,11 @@ export function mountLegacyCardEnhancer(): () => void {
             scheduleScan();
         });
 
-        void loadYouTubeConfig();
+        void loadYouTubeConfig().then(() => {
+            currentConfig = getCachedYouTubeConfig();
+            syncStatusFeedPolling(currentConfig);
+            scheduleScan();
+        });
         syncStatusFeedPolling(currentConfig);
 
         document.addEventListener('click', handleDocumentClick, true);
