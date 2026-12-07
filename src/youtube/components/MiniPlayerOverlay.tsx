@@ -11,6 +11,9 @@ import Events from 'utils/events';
 
 import { registerMiniPlayerHooks } from '../miniPlayerBus';
 import { isNativeAndroidShell, isVideoRoute } from '../utils/platform';
+
+import { isShortsWebPlayerActive } from './ShortsWebPlayerController';
+
 import './MiniPlayerOverlay.scss';
 
 interface MinimizeWindow extends Window {
@@ -354,7 +357,7 @@ const MiniPlayerOverlay: FC = () => {
         let downLastDy = 0;
 
         const onOsdTouchStart = (e: TouchEvent) => {
-            if (!isVideoRoute() || miniActiveRef.current || e.touches.length !== 1) {
+            if (!isVideoRoute() || miniActiveRef.current || isShortsWebPlayerActive() || e.touches.length !== 1) {
                 return;
             }
             const target = e.target as Element | null;
@@ -362,7 +365,7 @@ const MiniPlayerOverlay: FC = () => {
                 target
                 && typeof target.closest === 'function'
                 && target.closest(
-                    '.videoOsdBottom, .osdHeader, .upNextContainer, .dialogContainer, .actionSheet, .selectionCommandsPanel, .jf-ch-drawer, .jf-ch-backdrop, .jf-ch-pill, .mdl-slider, .sliderContainer, button, input, select, textarea, a'
+                    '.videoOsdBottom, .osdHeader, .upNextContainer, .dialogContainer, .actionSheet, .selectionCommandsPanel, .jf-ch-drawer, .jf-ch-backdrop, .jf-ch-pill, .jf-web-shorts-rail, .mdl-slider, .sliderContainer, button, input, select, textarea, a'
                 )
             ) {
                 downLock = -1;
@@ -378,7 +381,7 @@ const MiniPlayerOverlay: FC = () => {
             if (downLock === -1 || e.touches.length !== 1) {
                 return;
             }
-            if (!isVideoRoute() || miniActiveRef.current) {
+            if (!isVideoRoute() || miniActiveRef.current || isShortsWebPlayerActive()) {
                 downLock = -1;
                 return;
             }

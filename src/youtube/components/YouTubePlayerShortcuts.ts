@@ -27,6 +27,7 @@ const CONTROL_EXCLUSION_SELECTOR = [
     '.jf-ch-backdrop',
     '.jf-ch-pill',
     '.jf-ch-pill-row',
+    '.jf-web-shorts-rail',
     '.mdl-slider',
     '.sliderContainer',
     '.dialogContainer',

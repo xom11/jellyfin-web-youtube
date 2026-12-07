@@ -2,7 +2,7 @@
 
 Lightweight, upgrade-friendly custom fork of [jellyfin/jellyfin-web](https://github.com/jellyfin/jellyfin-web) (`v12.4`), built as the web companion to [`xom11/jellyfin-android-youtube`](https://github.com/xom11/jellyfin-android-youtube).
 
-Current release line: **`v12.4-custom.5`** (based on `jellyfin-web v12.4`).
+Current release line: **`v12.4-custom.6`** (based on `jellyfin-web v12.4`).
 
 ## Design Philosophy
 

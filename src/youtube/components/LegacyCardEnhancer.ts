@@ -65,8 +65,11 @@ interface CachedItemMeta {
 const metadataCache = new Map<string, CachedItemMeta>();
 const failedIds = new Set<string>();
 const inFlightIds = new Set<string>();
+const inFlightPromises = new Map<string, Promise<void>>();
 
 let mountCount = 0;
+let pendingPlayToken = 0;
+let pendingClickNormId = '';
 let currentConfig: YouTubeWebConfig = getCachedYouTubeConfig();
 let currentFeed: StatusFeedState = getCachedStatusFeed();
 let activeFilter: StatusFilterValue = readListFilter();
@@ -184,7 +187,15 @@ function isCardConfirmedShort(card: Element): boolean {
     return Boolean(normId && metadataCache.get(normId)?.isShort);
 }
 
-function collectVisibleShortIds(): string[] {
+function isCardMetadataResolved(card: Element): boolean {
+    if (card.hasAttribute('data-yt-format')) {
+        return true;
+    }
+    const normId = normalizeId(card.getAttribute('data-id'));
+    return Boolean(normId && (metadataCache.has(normId) || failedIds.has(normId)));
+}
+
+function collectCardIds(onlyConfirmedShorts: boolean, limit?: number): string[] {
     const ids: string[] = [];
     const seen = new Set<string>();
     const allCards = document.querySelectorAll('.card');
@@ -194,7 +205,7 @@ function collectVisibleShortIds(): string[] {
             c.closest('.jf-yt-home-root, .jf-shorts-root')
             || c.classList.contains('jf-yt-filtered-out')
             || !isVideoCardElement(c)
-            || !isCardConfirmedShort(c)
+            || (onlyConfirmedShorts && !isCardConfirmedShort(c))
         ) {
             continue;
         }
@@ -205,9 +216,74 @@ function collectVisibleShortIds(): string[] {
         }
         seen.add(norm);
         ids.push(rawId);
+        if (limit !== undefined && ids.length >= limit) {
+            break;
+        }
     }
 
     return ids;
+}
+
+function collectVisibleShortIds(): string[] {
+    return collectCardIds(true);
+}
+
+function collectVisibleVideoIds(): string[] {
+    return collectCardIds(false, BATCH_LIMIT);
+}
+
+function playShortQueue(id: string, serverId: string): void {
+    const shortIds = collectVisibleShortIds();
+    const normClicked = normalizeId(id);
+    const clickedIndex = shortIds.findIndex(entry => normalizeId(entry) === normClicked);
+    const queue = buildShortsQueueWindow(
+        shortIds.length > 0 ? shortIds : [id],
+        Math.max(0, clickedIndex)
+    );
+    void playbackManager.play({
+        ids: queue.items,
+        startIndex: queue.startIndex,
+        serverId,
+        fullscreen: true,
+        startPositionTicks: 0
+    });
+}
+
+function playSingleVideo(id: string, serverId: string, startPositionTicks: number): void {
+    void playbackManager.play({
+        ids: [id],
+        serverId,
+        fullscreen: true,
+        startPositionTicks
+    });
+}
+
+async function playCardAfterHydration(
+    card: Element,
+    id: string,
+    normId: string,
+    serverId: string,
+    startPositionTicks: number,
+    token: number
+): Promise<void> {
+    try {
+        await ensureCardsHydrated(serverId, id, 450);
+    } finally {
+        if (pendingClickNormId === normId && token === pendingPlayToken) {
+            pendingClickNormId = '';
+        }
+    }
+
+    if (mountCount === 0 || token !== pendingPlayToken) {
+        return;
+    }
+
+    if (isCardConfirmedShort(card)) {
+        playShortQueue(id, serverId);
+        return;
+    }
+
+    playSingleVideo(id, serverId, startPositionTicks);
 }
 
 function handleDocumentClick(event: MouseEvent): void {
@@ -239,29 +315,26 @@ function handleDocumentClick(event: MouseEvent): void {
     event.stopPropagation();
 
     if (isCardConfirmedShort(card)) {
-        const shortIds = collectVisibleShortIds();
-        const normClicked = normalizeId(id);
-        const clickedIndex = shortIds.findIndex(entry => normalizeId(entry) === normClicked);
-        const queue = buildShortsQueueWindow(
-            shortIds.length > 0 ? shortIds : [id],
-            Math.max(0, clickedIndex)
-        );
-        void playbackManager.play({
-            ids: queue.items,
-            startIndex: queue.startIndex,
-            serverId,
-            fullscreen: true,
-            startPositionTicks: 0
-        });
+        pendingPlayToken++;
+        pendingClickNormId = '';
+        playShortQueue(id, serverId);
         return;
     }
 
-    void playbackManager.play({
-        ids: [id],
-        serverId,
-        fullscreen: true,
-        startPositionTicks
-    });
+    if (!isCardMetadataResolved(card)) {
+        const normId = normalizeId(id);
+        if (normId && pendingClickNormId === normId) {
+            return;
+        }
+        const token = ++pendingPlayToken;
+        pendingClickNormId = normId;
+        void playCardAfterHydration(card, id, normId, serverId, startPositionTicks, token);
+        return;
+    }
+
+    pendingPlayToken++;
+    pendingClickNormId = '';
+    playSingleVideo(id, serverId, startPositionTicks);
 }
 
 function getExistingProgressPct(card: Element): number {
@@ -596,6 +669,7 @@ function clearBatchInFlight(batchIds: string[]): void {
         const norm = normalizeId(rawId);
         if (norm) {
             inFlightIds.delete(norm);
+            inFlightPromises.delete(norm);
         }
     }
 }
@@ -666,9 +740,79 @@ function hydrateMissingMetadata(pendingByServer: Map<string, string[]>): void {
                     inFlightIds.add(norm);
                 }
             }
-            void hydrateBatch(serverId, batch);
+            const promise = hydrateBatch(serverId, batch);
+            for (const id of batch) {
+                const norm = normalizeId(id);
+                if (norm && inFlightIds.has(norm)) {
+                    inFlightPromises.set(norm, promise);
+                }
+            }
+            void promise;
         }
     });
+}
+
+async function waitForInFlightPromises(targetNorms: string[], timeoutMs: number): Promise<void> {
+    const waitPromises = new Set<Promise<void>>();
+    for (const norm of targetNorms) {
+        const promise = inFlightPromises.get(norm);
+        if (promise) {
+            waitPromises.add(promise);
+        }
+    }
+
+    if (waitPromises.size === 0) {
+        return;
+    }
+
+    const settledAll = Promise.all(
+        Array.from(waitPromises).map(promise => promise.catch(() => undefined))
+    ).then(() => undefined);
+
+    let timerId: number | null = null;
+    const timeoutPromise = new Promise<void>((resolve) => {
+        timerId = window.setTimeout(resolve, timeoutMs);
+    });
+
+    await Promise.race([settledAll, timeoutPromise]);
+    if (timerId !== null) {
+        window.clearTimeout(timerId);
+    }
+}
+
+async function ensureCardsHydrated(serverId: string, cardId: string, timeoutMs = 450): Promise<void> {
+    const candidateIds = collectVisibleVideoIds();
+    const normClicked = normalizeId(cardId);
+    if (normClicked && !candidateIds.some(entry => normalizeId(entry) === normClicked)) {
+        candidateIds.unshift(cardId);
+    }
+
+    const missingIds: string[] = [];
+    const targetNorms: string[] = [];
+    const seenNorms = new Set<string>();
+
+    for (const rawId of candidateIds) {
+        const norm = normalizeId(rawId);
+        if (!norm || seenNorms.has(norm)) {
+            continue;
+        }
+        seenNorms.add(norm);
+        if (metadataCache.has(norm) || failedIds.has(norm)) {
+            continue;
+        }
+        targetNorms.push(norm);
+        if (!inFlightIds.has(norm)) {
+            missingIds.push(rawId);
+        }
+    }
+
+    if (missingIds.length > 0) {
+        const pendingByServer = new Map<string, string[]>();
+        pendingByServer.set(serverId, missingIds);
+        hydrateMissingMetadata(pendingByServer);
+    }
+
+    await waitForInFlightPromises(targetNorms, timeoutMs);
 }
 
 function resolveCardStatus(
@@ -889,6 +1033,9 @@ function handleRouteChange(): void {
 }
 
 function teardown(): void {
+    pendingPlayToken++;
+    pendingClickNormId = '';
+
     if (scanTimer !== null) {
         window.clearTimeout(scanTimer);
         scanTimer = null;
