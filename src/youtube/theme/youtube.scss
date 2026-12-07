@@ -278,6 +278,11 @@ body.jf-yt-float-visible .padded-bottom-page {
     filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.68));
     pointer-events: auto;
 
+    &.jf-yt-card-badge-status--fb-reels {
+        width: 1.38rem;
+        height: 1.38rem;
+    }
+
     svg {
         display: block;
         width: 100%;
@@ -303,6 +308,10 @@ body.jf-yt-float-visible .padded-bottom-page {
     font-weight: 700;
     letter-spacing: 0.04em;
     pointer-events: none;
+
+    &.jf-yt-card-badge-short--fb-reels {
+        border-color: rgba(24, 119, 242, 0.65);
+    }
 }
 
 .card[data-yt-format="short"] .cardImageContainer {

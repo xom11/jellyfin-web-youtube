@@ -12,6 +12,7 @@ import {
     getCachedStatusFeed,
     getItemStatusInfo,
     loadStatusFeed,
+    resolveStatusPlatform,
     subscribeStatusFeed,
     type StatusFeedState
 } from '../../statusFeed';
@@ -524,6 +525,57 @@ describe('config and statusFeed loaders', () => {
         expect(formatStatusTooltip(null)).toBe('');
 
         unsubscribe();
+    });
+
+    it('resolves facebook-reels platform and platformLabels tooltips accurately', async () => {
+        const cfg: YouTubeWebConfig = {
+            statusFeed: {
+                url: 'https://example.invalid/feed-fb.json',
+                pollIntervalMs: 60000,
+                label: 'Trạng thái đăng',
+                platformLabels: {
+                    youtube: 'Đã đăng YouTube',
+                    ['facebook-reels']: 'Đã đăng Facebook Reels'
+                },
+                keyRules: [
+                    { type: 'prefix-library', prefix: '/media/renders/' }
+                ]
+            }
+        };
+
+        const rawPayload = {
+            items: {
+                'yt-code/s17-demo': {
+                    channel: 'Xóm Clip',
+                    ['publish_at']: '2026-12-07T11:00:00Z',
+                    url: 'https://www.facebook.com/reel/123/',
+                    platform: 'facebook-reels'
+                },
+                'yt-code/ep1': {
+                    channel: '@xomclipvn',
+                    ['publish_at']: '2026-11-28T13:00:00Z',
+                    url: 'https://youtu.be/abc'
+                }
+            }
+        };
+
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => rawPayload
+        }));
+
+        const feed = await loadStatusFeed(cfg, true);
+        const fbInfo = getItemStatusInfo('/media/renders/yt-code/02 - Shorts/s17-demo.mp4', cfg, feed);
+        const ytInfo = getItemStatusInfo('/media/renders/yt-code/01 - Video dài/ep1.mp4', cfg, feed);
+
+        expect(resolveStatusPlatform(fbInfo)).toBe('facebook-reels');
+        expect(resolveStatusPlatform(ytInfo)).toBe('youtube');
+        expect(fbInfo?.platform).toBe('facebook-reels');
+        expect(ytInfo?.platform).toBeUndefined();
+
+        expect(formatStatusTooltip(fbInfo, 'Published')).toBe('Published \u00b7 Facebook Reels \u00b7 Xóm Clip \u00b7 07/12/2026');
+        expect(formatStatusTooltip(fbInfo, 'Published', cfg.statusFeed?.platformLabels)).toBe('Đã đăng Facebook Reels \u00b7 Xóm Clip \u00b7 07/12/2026');
+        expect(formatStatusTooltip(ytInfo, 'Published', cfg.statusFeed?.platformLabels)).toBe('Đã đăng YouTube \u00b7 @xomclipvn \u00b7 28/11/2026');
     });
 });
 

@@ -179,7 +179,14 @@ export function mountShortsWebPlayerController(): () => void {
 
     const tagEl = document.createElement('div');
     tagEl.className = 'jf-web-shorts-tag';
-    tagEl.textContent = 'SHORTS';
+
+    const syncTagAppearance = () => {
+        const shortCfg = getCachedYouTubeConfig().shorts;
+        const isFbReels = shortCfg?.icon === 'facebook-reels';
+        tagEl.textContent = (shortCfg?.label || 'Shorts').toUpperCase();
+        tagEl.classList.toggle('jf-web-shorts-tag--fb-reels', isFbReels);
+    };
+    syncTagAppearance();
 
     const counterEl = document.createElement('div');
     counterEl.className = 'jf-web-shorts-counter';
@@ -276,6 +283,7 @@ export function mountShortsWebPlayerController(): () => void {
 
     const updateUi = () => {
         ensureRailMounted();
+        syncTagAppearance();
         const shouldShow = active && !isMiniPlayerActive();
         rail.classList.toggle('is-hidden', !shouldShow);
 
@@ -609,6 +617,7 @@ export function mountShortsWebPlayerController(): () => void {
 
     const unlistenHistory = routerHistory.listen(scheduleRefresh);
     const unsubscribeConfig = subscribeYouTubeConfig(() => {
+        syncTagAppearance();
         scheduleRefresh();
     });
     window.addEventListener('hashchange', scheduleRefresh);

@@ -17,6 +17,7 @@ export interface StatusFeedConfig {
     allLabel?: string;
     publishedLabel?: string;
     unpublishedLabel?: string;
+    platformLabels?: Record<string, string>;
     keyRules?: StatusKeyRule[];
 }
 
@@ -43,12 +44,15 @@ export interface YouTubeUiConfig {
     hideContinueWatching?: boolean;
 }
 
+export type ShortFormatIcon = 'youtube-shorts' | 'facebook-reels';
+
 export interface ShortsConfig {
     enabled?: boolean;
     sourceLibraryIds?: string[];
     showInNav?: boolean;
     showHomeShelf?: boolean;
     label?: string;
+    icon?: ShortFormatIcon;
 }
 
 export interface YouTubeWebConfig {
@@ -337,6 +341,11 @@ function mergeShortsConfig(rawShorts: unknown, merged: YouTubeWebConfig): void {
         merged.shorts!.label = label;
     }
 
+    const icon = rawShorts['icon'];
+    if (icon === 'facebook-reels' || icon === 'youtube-shorts') {
+        merged.shorts!.icon = icon;
+    }
+
     const sourceIds = sanitizeNormalizedIdArray(rawShorts['sourceLibraryIds']);
     if (sourceIds) {
         merged.shorts!.sourceLibraryIds = sourceIds;
@@ -375,6 +384,11 @@ function mergeStatusFeed(rawFeed: unknown, merged: YouTubeWebConfig): void {
     const unpublishedLabel = getTrimmedString(rawFeed, 'unpublishedLabel');
     if (unpublishedLabel) {
         merged.statusFeed!.unpublishedLabel = unpublishedLabel;
+    }
+
+    const platformLabels = sanitizeStringRecord(rawFeed['platformLabels']);
+    if (platformLabels && Object.keys(platformLabels).length > 0) {
+        merged.statusFeed!.platformLabels = platformLabels;
     }
 
     merged.statusFeed!.keyRules = sanitizeKeyRules(rawFeed['keyRules']);

@@ -2,11 +2,14 @@ import type { YouTubeWebConfig } from './config';
 import { matchStatusKey } from './utils/configMatcher';
 import { formatShortDate } from './utils/formatting';
 
+export type StatusPlatform = 'youtube' | 'facebook-reels';
+
 export interface StatusFeedEntry {
     channel?: string;
     publishAt?: string;
     videoId?: string;
     url?: string;
+    platform?: StatusPlatform;
 }
 
 export interface StatusFeedState {
@@ -61,6 +64,7 @@ function normalizeFeedEntry(rawEntry: Record<string, unknown>): StatusFeedEntry 
     const publishAt = getStringField(rawEntry, 'publishAt', 'publish_at');
     const videoId = getStringField(rawEntry, 'videoId', 'video_id');
     const url = getStringField(rawEntry, 'url');
+    const rawPlatform = getStringField(rawEntry, 'platform')?.toLowerCase();
 
     if (channel) {
         entry.channel = channel;
@@ -73,6 +77,11 @@ function normalizeFeedEntry(rawEntry: Record<string, unknown>): StatusFeedEntry 
     }
     if (url) {
         entry.url = url;
+    }
+    if (rawPlatform === 'facebook-reels' || rawPlatform === 'fb-reels' || rawPlatform === 'facebook') {
+        entry.platform = 'facebook-reels';
+    } else if (rawPlatform === 'youtube') {
+        entry.platform = 'youtube';
     }
 
     return entry;
@@ -236,15 +245,29 @@ export function getItemStatusInfo(
     return null;
 }
 
+export function resolveStatusPlatform(
+    info: StatusFeedEntry | null | undefined
+): StatusPlatform {
+    return info?.platform === 'facebook-reels' ? 'facebook-reels' : 'youtube';
+}
+
 export function formatStatusTooltip(
     info: StatusFeedEntry | null,
-    label?: string
+    label?: string,
+    platformLabels?: Record<string, string>
 ): string {
     if (!info) {
         return '';
     }
 
-    const parts: string[] = [(label || '').trim() || 'Published'];
+    const platform = resolveStatusPlatform(info);
+    const overrideLabel = platformLabels?.[platform]?.trim();
+    const baseLabel = overrideLabel || (label || '').trim() || 'Published';
+    const parts: string[] = [baseLabel];
+
+    if (!overrideLabel && platform === 'facebook-reels' && !/(reels|facebook)/i.test(baseLabel)) {
+        parts.push('Facebook Reels');
+    }
 
     if (info.channel) {
         parts.push(info.channel);

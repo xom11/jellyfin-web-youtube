@@ -21,10 +21,15 @@ import globalize from 'lib/globalize';
 import Events from 'utils/events';
 import { queryClient } from 'utils/query/queryClient';
 
-import { type YouTubeWebConfig } from '../config';
+import { type ShortFormatIcon, type YouTubeWebConfig } from '../config';
 import { useStatusFeed } from '../hooks/useStatusFeed';
 import { useYouTubeConfigStatus } from '../hooks/useYouTubeConfig';
-import { type StatusFeedEntry, formatStatusTooltip, getItemStatusInfo } from '../statusFeed';
+import {
+    type StatusFeedEntry,
+    formatStatusTooltip,
+    getItemStatusInfo,
+    resolveStatusPlatform
+} from '../statusFeed';
 import {
     type ResolvedLibraryAppearance,
     isLibraryHidden,
@@ -52,7 +57,12 @@ import {
 
 import { FormatFilterBar } from './FormatFilterBar';
 import { renderLibraryGlyph } from './LibraryBrandIcon';
-import { ShortsLogoSvg, YouTubeLogoSvg } from './ShortsGlyph';
+import {
+    FacebookReelsLogoSvg,
+    PublishedPlatformBadgeSvg,
+    ShortFormatLogoSvg,
+    YouTubeLogoSvg
+} from './ShortsGlyph';
 import { StatusFilterBar, type StatusFilterValue } from './StatusFilterBar';
 import './YouTubeHome.scss';
 
@@ -145,26 +155,35 @@ function computeTopicStatusStats(
     isStatusFeedActive: boolean,
     config: YouTubeWebConfig,
     statusFeed: ReturnType<typeof useStatusFeed>
-): { total: number; pub: number; unpub: number } {
+): { total: number; pub: number; ytPub: number; fbReelsPub: number; unpub: number } {
     const total = topic.videoPaths.length || topic.count || 0;
     if (!isStatusFeedActive) {
-        return { total, pub: 0, unpub: 0 };
+        return { total, pub: 0, ytPub: 0, fbReelsPub: 0, unpub: 0 };
     }
     let tracked = 0;
-    let pub = 0;
+    let ytPub = 0;
+    let fbReelsPub = 0;
     for (const path of topic.videoPaths) {
         const key = matchStatusKey(path, config.statusFeed?.keyRules);
         if (!key) {
             continue;
         }
         tracked++;
-        if (getItemStatusInfo(path, config, statusFeed)) {
-            pub++;
+        const info = getItemStatusInfo(path, config, statusFeed);
+        if (info) {
+            if (resolveStatusPlatform(info) === 'facebook-reels') {
+                fbReelsPub++;
+            } else {
+                ytPub++;
+            }
         }
     }
+    const pub = ytPub + fbReelsPub;
     return {
         total,
         pub,
+        ytPub,
+        fbReelsPub,
         unpub: Math.max(0, tracked - pub)
     };
 }
@@ -439,13 +458,14 @@ function buildFlatCountText(
     longCount: number,
     shortCount: number,
     totalCount: number,
-    hasActiveFilter: boolean
+    hasActiveFilter: boolean,
+    shortLabel = 'Shorts'
 ): string {
     if (longCount > 0 && shortCount > 0) {
-        return `${longCount} video \u00b7 ${shortCount} Shorts`;
+        return `${longCount} video \u00b7 ${shortCount} ${shortLabel}`;
     }
     if (shortCount > 0) {
-        return `${shortCount} Shorts`;
+        return `${shortCount} ${shortLabel}`;
     }
     return hasActiveFilter ? `${longCount} video` : `${totalCount} video`;
 }
@@ -455,6 +475,9 @@ interface HomeVideoCardProps {
     api: ReturnType<typeof useApi>['api'];
     defaultServerId: string;
     publishedLabel?: string;
+    platformLabels?: Record<string, string>;
+    shortIcon?: ShortFormatIcon;
+    shortBadgeLabel?: string;
     onPlay: (event: React.MouseEvent<HTMLAnchorElement>) => void;
     onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
     compact?: boolean;
@@ -468,6 +491,9 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
     api,
     defaultServerId,
     publishedLabel,
+    platformLabels,
+    shortIcon,
+    shortBadgeLabel = 'SHORTS',
     onPlay,
     onContextMenu,
     compact = false,
@@ -485,9 +511,11 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
     const is4K = isJellyfinItem4K(item);
     const relativeDate = formatRelativeDate(item.DateCreated || item.PremiereDate);
     const subtitle = relativeDate ? `${appearance.label} \u00b7 ${relativeDate}` : appearance.label;
-    const statusTooltip = statusInfo ? formatStatusTooltip(statusInfo, publishedLabel) : '';
+    const statusTooltip = statusInfo ? formatStatusTooltip(statusInfo, publishedLabel, platformLabels) : '';
+    const statusPlatform = statusInfo ? resolveStatusPlatform(statusInfo) : 'youtube';
     const isShortCard = variant === 'short';
     const isPortraitInWide = !isShortCard && isShort;
+    const isFbReelsShort = shortIcon === 'facebook-reels';
 
     return (
         <article
@@ -526,7 +554,7 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
                 ) : (
                     <div className='jf-hl-thumb-placeholder' style={getCategoryStyle(appearance)}>
                         {isShortCard ? (
-                            <ShortsLogoSvg size={28} />
+                            <ShortFormatLogoSvg size={28} icon={shortIcon} />
                         ) : (
                             renderLibraryGlyph(appearance.icon, entry.lib.CollectionType, 28)
                         )}
@@ -536,8 +564,15 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
                 {(statusInfo || is4K) && (
                     <div className='jf-hl-top-badges'>
                         {statusInfo && (
-                            <span className='jf-hl-yt-tag' title={statusTooltip} aria-label={statusTooltip}>
-                                <YouTubeLogoSvg />
+                            <span
+                                className={classNames(
+                                    'jf-hl-yt-tag',
+                                    { 'jf-hl-yt-tag--fb-reels': statusPlatform === 'facebook-reels' }
+                                )}
+                                title={statusTooltip}
+                                aria-label={statusTooltip}
+                            >
+                                <PublishedPlatformBadgeSvg platform={statusPlatform} />
                             </span>
                         )}
                         {is4K && <span className='jf-hl-4k-tag'>4K</span>}
@@ -546,14 +581,19 @@ const HomeVideoCard: FC<HomeVideoCardProps> = ({
 
                 {isShortCard && (
                     <span className='jf-hl-short-pill' aria-hidden='true'>
-                        <ShortsLogoSvg size={13} />
+                        <ShortFormatLogoSvg size={13} icon={shortIcon} />
                     </span>
                 )}
 
                 {isPortraitInWide && (
-                    <span className='jf-hl-short-badge'>
-                        <ShortsLogoSvg size={12} />
-                        <span>SHORTS</span>
+                    <span
+                        className={classNames(
+                            'jf-hl-short-badge',
+                            { 'jf-hl-short-badge--fb-reels': isFbReelsShort }
+                        )}
+                    >
+                        <ShortFormatLogoSvg size={12} icon={shortIcon} />
+                        <span>{shortBadgeLabel}</span>
                     </span>
                 )}
 
@@ -756,6 +796,9 @@ interface HomeResumeSectionProps {
     api: ResumeCardProps['api'];
     defaultServerId: ResumeCardProps['defaultServerId'];
     publishedLabel?: string;
+    platformLabels?: Record<string, string>;
+    shortIcon?: ShortFormatIcon;
+    shortBadgeLabel?: string;
     onPlay: ResumeCardProps['onPlay'];
     onContextMenu: ResumeCardProps['onContextMenu'];
 }
@@ -772,6 +815,12 @@ const SHORTS_SECTION_STYLE = {
     ['--jf-hl-strong' as string]: '#ff6b6b'
 };
 
+const FB_REELS_SECTION_STYLE = {
+    ['--jf-hl-color' as string]: '#1877f2',
+    ['--jf-hl-rgb' as string]: '24, 119, 242',
+    ['--jf-hl-strong' as string]: '#60a5fa'
+};
+
 export function shouldShowResumeSection(
     entryCount: number,
     statusFilter: StatusFilterValue,
@@ -786,6 +835,9 @@ const HomeResumeSection: FC<HomeResumeSectionProps> = ({
     api,
     defaultServerId,
     publishedLabel,
+    platformLabels,
+    shortIcon,
+    shortBadgeLabel,
     onPlay,
     onContextMenu
 }) => (
@@ -811,6 +863,9 @@ const HomeResumeSection: FC<HomeResumeSectionProps> = ({
                     api={api}
                     defaultServerId={defaultServerId}
                     publishedLabel={publishedLabel}
+                    platformLabels={platformLabels}
+                    shortIcon={shortIcon}
+                    shortBadgeLabel={shortBadgeLabel}
                     onPlay={onPlay}
                     onContextMenu={onContextMenu}
                     compact
@@ -850,10 +905,12 @@ const SectionHeader: FC<SectionHeaderProps> = ({
 interface AggregatedShortsSectionProps {
     entries: EnrichedVideoEntry[];
     shelfLabel: string;
+    shortIcon?: ShortFormatIcon;
     viewAllLabel: string;
     api: ResumeCardProps['api'];
     defaultServerId: string;
     publishedLabel?: string;
+    platformLabels?: Record<string, string>;
     onPlay: ResumeCardProps['onPlay'];
     onContextMenu: ResumeCardProps['onContextMenu'];
 }
@@ -861,25 +918,29 @@ interface AggregatedShortsSectionProps {
 const AggregatedShortsSection: FC<AggregatedShortsSectionProps> = ({
     entries,
     shelfLabel,
+    shortIcon,
     viewAllLabel,
     api,
     defaultServerId,
     publishedLabel,
+    platformLabels,
     onPlay,
     onContextMenu
 }) => {
     const shown = entries.slice(0, SHORTS_SHELF_LIMIT);
+    const shortBadgeLabel = shelfLabel.toUpperCase();
+    const sectionStyle = shortIcon === 'facebook-reels' ? FB_REELS_SECTION_STYLE : SHORTS_SECTION_STYLE;
 
     return (
         <section
             key='shorts-shelf-section'
             className='jf-hl-section'
-            style={SHORTS_SECTION_STYLE}
+            style={sectionStyle}
         >
             <div className='jf-hl-head'>
                 <a href='#/shorts' className='jf-hl-title-link'>
                     <span className='jf-hl-badge'>
-                        <ShortsLogoSvg size={18} />
+                        <ShortFormatLogoSvg size={18} icon={shortIcon} />
                     </span>
                     <h2 className='jf-hl-title'>{shelfLabel}</h2>
                     <span className='jf-hl-count'>{entries.length} clip</span>
@@ -894,6 +955,9 @@ const AggregatedShortsSection: FC<AggregatedShortsSectionProps> = ({
                         api={api}
                         defaultServerId={defaultServerId}
                         publishedLabel={publishedLabel}
+                        platformLabels={platformLabels}
+                        shortIcon={shortIcon}
+                        shortBadgeLabel={shortBadgeLabel}
                         onPlay={onPlay}
                         onContextMenu={onContextMenu}
                         compact
@@ -904,7 +968,7 @@ const AggregatedShortsSection: FC<AggregatedShortsSectionProps> = ({
                 ))}
                 {entries.length > SHORTS_SHELF_LIMIT && (
                     <a href='#/shorts' className='jf-hl-more-card jf-hl-more-card--short'>
-                        <span>{viewAllLabel} {entries.length} Shorts</span>
+                        <span>{viewAllLabel} {entries.length} {shelfLabel}</span>
                         <span aria-hidden='true'>&rarr;</span>
                     </a>
                 )}
@@ -963,10 +1027,16 @@ const TopicCardsGrid: FC<TopicCardsGridProps> = ({
                             <span className='jf-hl-folder-name'>{topic.title}</span>
                             <div className='jf-hl-sub-row'>
                                 <span className='jf-hl-sub'>{countLabel}</span>
-                                {isStatusFeedActive && stats.pub > 0 && statusFilter === 'all' && (
+                                {isStatusFeedActive && statusFilter === 'all' && stats.fbReelsPub > 0 && (
+                                    <span className='jf-hl-topic-fb-pill'>
+                                        <FacebookReelsLogoSvg size={13} />
+                                        <span>{stats.fbReelsPub} Reels</span>
+                                    </span>
+                                )}
+                                {isStatusFeedActive && statusFilter === 'all' && stats.ytPub > 0 && (
                                     <span className='jf-hl-topic-yt-pill'>
                                         <YouTubeLogoSvg />
-                                        <span>{stats.pub} YT</span>
+                                        <span>{stats.ytPub} YT</span>
                                     </span>
                                 )}
                             </div>
@@ -1271,7 +1341,7 @@ const HomeTopFilters: FC<HomeTopFiltersProps> = ({
                 counts={formatCounts}
                 allLabel={isVi ? 'Tất cả' : 'All'}
                 longLabel={isVi ? 'Video dài' : 'Videos'}
-                shortLabel='Shorts'
+                shortLabel={config.shorts?.label || 'Shorts'}
                 compact
             />
         )}
@@ -1370,6 +1440,9 @@ const FolderLibrarySection: FC<FolderLibrarySectionProps> = ({
                             api={api}
                             defaultServerId={defaultServerId}
                             publishedLabel={config.statusFeed?.publishedLabel}
+                            platformLabels={config.statusFeed?.platformLabels}
+                            shortIcon={config.shorts?.icon}
+                            shortBadgeLabel={(config.shorts?.label || 'Shorts').toUpperCase()}
                             onPlay={onPlay}
                             onContextMenu={onContextMenu}
                         />
@@ -1391,6 +1464,9 @@ interface FlatLibrarySectionProps {
     isShortsEnabled: boolean;
     viewAllLabel: string;
     publishedLabel?: string;
+    platformLabels?: Record<string, string>;
+    shortIcon?: ShortFormatIcon;
+    shortsLabel?: string;
     buildEnrichedEntry: EnrichFn;
     matchesStatus: (state: VideoStatusState) => boolean;
     onPlay: ResumeCardProps['onPlay'];
@@ -1408,6 +1484,9 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
     isShortsEnabled,
     viewAllLabel,
     publishedLabel,
+    platformLabels,
+    shortIcon,
+    shortsLabel = 'Shorts',
     buildEnrichedEntry,
     matchesStatus,
     onPlay,
@@ -1429,11 +1508,13 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
 
     const isStrip = longEntries.length > FLAT_GRID_LIMIT || (data.mode === 'strip' && shortEntries.length === 0);
     const shownLong = isStrip ? longEntries.slice(0, STRIP_DISPLAY_LIMIT) : longEntries;
+    const shortBadgeLabel = shortsLabel.toUpperCase();
     const countText = buildFlatCountText(
         longEntries.length,
         shortEntries.length,
         data.totalCount,
-        statusFilter !== 'all' || (isShortsEnabled && formatFilter !== 'all')
+        statusFilter !== 'all' || (isShortsEnabled && formatFilter !== 'all'),
+        shortsLabel
     );
     const queueScope = `lib-${entry.appearance.id}`;
 
@@ -1459,6 +1540,9 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
                             api={api}
                             defaultServerId={defaultServerId}
                             publishedLabel={publishedLabel}
+                            platformLabels={platformLabels}
+                            shortIcon={shortIcon}
+                            shortBadgeLabel={shortBadgeLabel}
                             onPlay={onPlay}
                             onContextMenu={onContextMenu}
                             compact={isStrip}
@@ -1477,8 +1561,8 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
                 <div className='jf-hl-shorts-sub'>
                     {longEntries.length > 0 && (
                         <div className='jf-hl-subhead'>
-                            <ShortsLogoSvg size={15} />
-                            <span>Shorts</span>
+                            <ShortFormatLogoSvg size={15} icon={shortIcon} />
+                            <span>{shortsLabel}</span>
                             <span className='jf-hl-subhead-count'>{shortEntries.length}</span>
                         </div>
                     )}
@@ -1490,6 +1574,9 @@ const FlatLibrarySection: FC<FlatLibrarySectionProps> = ({
                                 api={api}
                                 defaultServerId={defaultServerId}
                                 publishedLabel={publishedLabel}
+                                platformLabels={platformLabels}
+                                shortIcon={shortIcon}
+                                shortBadgeLabel={shortBadgeLabel}
                                 onPlay={onPlay}
                                 onContextMenu={onContextMenu}
                                 compact
@@ -1691,6 +1778,9 @@ function renderSingleLibrarySection(params: {
             isShortsEnabled={config.shorts?.enabled !== false}
             viewAllLabel={viewAllLabel}
             publishedLabel={config.statusFeed?.publishedLabel}
+            platformLabels={config.statusFeed?.platformLabels}
+            shortIcon={config.shorts?.icon}
+            shortsLabel={config.shorts?.label || 'Shorts'}
             buildEnrichedEntry={buildEnrichedEntry}
             matchesStatus={matchesStatus}
             onPlay={onPlay}
@@ -1745,6 +1835,9 @@ function buildHomeSectionElements(params: {
     const hideContinueWatching = Boolean(config.ui?.hideContinueWatching);
     const isShortsEnabled = config.shorts?.enabled !== false;
     const effectiveFormatFilter: VideoFormatFilterValue = isShortsEnabled ? formatFilter : 'all';
+    const shortsLabel = config.shorts?.label || 'Shorts';
+    const shortIcon = config.shorts?.icon;
+    const platformLabels = config.statusFeed?.platformLabels;
 
     const showResume = shouldShowResumeSection(resumeEntries.length, statusFilter, hideContinueWatching);
     const resumeSectionEl = showResume ? (
@@ -1755,6 +1848,9 @@ function buildHomeSectionElements(params: {
             api={api}
             defaultServerId={defaultServerId}
             publishedLabel={config.statusFeed?.publishedLabel}
+            platformLabels={platformLabels}
+            shortIcon={shortIcon}
+            shortBadgeLabel={shortsLabel.toUpperCase()}
             onPlay={onPlay}
             onContextMenu={onContextMenu}
         />
@@ -1768,11 +1864,13 @@ function buildHomeSectionElements(params: {
         <AggregatedShortsSection
             key='section-shorts-shelf'
             entries={filteredAggregatedShorts}
-            shelfLabel={config.shorts?.label || 'Shorts'}
+            shelfLabel={shortsLabel}
+            shortIcon={shortIcon}
             viewAllLabel={tViewAll}
             api={api}
             defaultServerId={defaultServerId}
             publishedLabel={config.statusFeed?.publishedLabel}
+            platformLabels={platformLabels}
             onPlay={onPlay}
             onContextMenu={onContextMenu}
         />

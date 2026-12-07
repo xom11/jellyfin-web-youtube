@@ -155,4 +155,34 @@ describe('shorts detection and queue helpers', () => {
             sourceLibraryIds: []
         });
     });
+
+    it('merges facebook-reels icon, Reels label, and platformLabels in config.ts', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                shorts: {
+                    enabled: true,
+                    showInNav: true,
+                    showHomeShelf: true,
+                    label: 'Reels',
+                    icon: 'facebook-reels'
+                },
+                statusFeed: {
+                    url: 'data/yt-status.json',
+                    platformLabels: {
+                        youtube: 'Đã đăng YouTube',
+                        ['facebook-reels']: 'Đã đăng Facebook Reels'
+                    }
+                }
+            })
+        }));
+
+        const cfg = await loadYouTubeConfig(true);
+        expect(cfg.shorts?.icon).toBe('facebook-reels');
+        expect(cfg.shorts?.label).toBe('Reels');
+        expect(cfg.statusFeed?.platformLabels).toEqual({
+            youtube: 'Đã đăng YouTube',
+            ['facebook-reels']: 'Đã đăng Facebook Reels'
+        });
+    });
 });

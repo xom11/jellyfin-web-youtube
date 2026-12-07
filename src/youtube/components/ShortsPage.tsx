@@ -18,9 +18,10 @@ import { useApi } from 'hooks/useApi';
 import Events from 'utils/events';
 import { queryClient } from 'utils/query/queryClient';
 
+import { type ShortFormatIcon } from '../config';
 import { useStatusFeed } from '../hooks/useStatusFeed';
 import { useYouTubeConfigStatus } from '../hooks/useYouTubeConfig';
-import { formatStatusTooltip, type StatusFeedEntry } from '../statusFeed';
+import { formatStatusTooltip, resolveStatusPlatform, type StatusFeedEntry } from '../statusFeed';
 import {
     isLibraryHidden,
     type ResolvedLibraryAppearance,
@@ -42,7 +43,7 @@ import {
     type VideoStatusState
 } from '../utils/videoFeed';
 
-import { ShortsLogoSvg, YouTubeLogoSvg } from './ShortsGlyph';
+import { PublishedPlatformBadgeSvg, ShortFormatLogoSvg } from './ShortsGlyph';
 import { StatusFilterBar, type StatusFilterValue } from './StatusFilterBar';
 import './ShortsPage.scss';
 
@@ -125,6 +126,8 @@ interface ShortsCardProps {
     api: ReturnType<typeof useApi>['api'];
     defaultServerId: string;
     publishedLabel?: string;
+    platformLabels?: Record<string, string>;
+    shortIcon?: ShortFormatIcon;
     onPlay: (event: React.MouseEvent<HTMLAnchorElement>) => void;
     onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }
@@ -135,6 +138,8 @@ const ShortsCard: FC<ShortsCardProps> = ({
     api,
     defaultServerId,
     publishedLabel,
+    platformLabels,
+    shortIcon,
     onPlay,
     onContextMenu
 }) => {
@@ -148,7 +153,8 @@ const ShortsCard: FC<ShortsCardProps> = ({
     const is4K = isJellyfinItem4K(item);
     const relativeDate = formatRelativeDate(item.DateCreated || item.PremiereDate);
     const subtitle = relativeDate ? `${sourceLabel} \u00b7 ${relativeDate}` : sourceLabel;
-    const statusTooltip = statusInfo ? formatStatusTooltip(statusInfo, publishedLabel) : '';
+    const statusTooltip = statusInfo ? formatStatusTooltip(statusInfo, publishedLabel, platformLabels) : '';
+    const statusPlatform = statusInfo ? resolveStatusPlatform(statusInfo) : 'youtube';
 
     return (
         <article className='jf-shorts-card'>
@@ -173,21 +179,28 @@ const ShortsCard: FC<ShortsCardProps> = ({
                         className='jf-shorts-thumb-placeholder'
                         style={{ color: appearance.color }}
                     >
-                        <ShortsLogoSvg size={30} />
+                        <ShortFormatLogoSvg size={30} icon={shortIcon} />
                     </div>
                 )}
 
                 <div className='jf-shorts-top-row'>
                     <div className='jf-hl-top-badges'>
                         {statusInfo && (
-                            <span className='jf-hl-yt-tag' title={statusTooltip} aria-label={statusTooltip}>
-                                <YouTubeLogoSvg />
+                            <span
+                                className={classNames(
+                                    'jf-hl-yt-tag',
+                                    { 'jf-hl-yt-tag--fb-reels': statusPlatform === 'facebook-reels' }
+                                )}
+                                title={statusTooltip}
+                                aria-label={statusTooltip}
+                            >
+                                <PublishedPlatformBadgeSvg platform={statusPlatform} />
                             </span>
                         )}
                         {is4K && <span className='jf-hl-4k-tag'>4K</span>}
                     </div>
                     <span className='jf-shorts-pill' aria-hidden='true'>
-                        <ShortsLogoSvg size={13} />
+                        <ShortFormatLogoSvg size={13} icon={shortIcon} />
                     </span>
                 </div>
 
@@ -489,6 +502,8 @@ export const ShortsPage: FC = () => {
     const showStatusBar = isStatusFeedActive
         && (statusCounts.published + statusCounts.unpublished > 0 || statusFilter !== 'all');
     const title = config.shorts?.label || 'Shorts';
+    const shortIcon = config.shorts?.icon;
+    const isFbReels = shortIcon === 'facebook-reels';
 
     if (isShortsDisabled) {
         return null;
@@ -496,7 +511,7 @@ export const ShortsPage: FC = () => {
 
     if (isInitialLoading) {
         return (
-            <div className='jf-shorts-root'>
+            <div className={classNames('jf-shorts-root', { 'jf-shorts-root--fb-reels': isFbReels })}>
                 <div className='jf-shorts-grid'>
                     {SKELETON_IDS.map(skId => (
                         <div key={skId} className='jf-shorts-skeleton' aria-hidden='true' />
@@ -507,11 +522,11 @@ export const ShortsPage: FC = () => {
     }
 
     return (
-        <div className='jf-shorts-root'>
+        <div className={classNames('jf-shorts-root', { 'jf-shorts-root--fb-reels': isFbReels })}>
             <header className='jf-shorts-header'>
                 <div className='jf-shorts-title-group'>
                     <span className='jf-shorts-title-badge'>
-                        <ShortsLogoSvg size={22} />
+                        <ShortFormatLogoSvg size={22} icon={shortIcon} />
                     </span>
                     <h1 className='jf-shorts-title'>{title}</h1>
                     <span className='jf-hl-count'>{visibleShorts.length} clip</span>
@@ -589,6 +604,8 @@ export const ShortsPage: FC = () => {
                             api={api}
                             defaultServerId={defaultServerId}
                             publishedLabel={config.statusFeed?.publishedLabel}
+                            platformLabels={config.statusFeed?.platformLabels}
+                            shortIcon={shortIcon}
                             onPlay={handleCardPlayClick}
                             onContextMenu={handleCardMenuClick}
                         />
@@ -596,7 +613,7 @@ export const ShortsPage: FC = () => {
                 </div>
             ) : (
                 <div className='jf-hl-empty'>
-                    {isVi ? 'Chưa có clip Shorts nào phù hợp' : 'No matching Shorts found'}
+                    {isVi ? `Chưa có clip ${title} nào phù hợp` : `No matching ${title} found`}
                 </div>
             )}
         </div>

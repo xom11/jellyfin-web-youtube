@@ -21,7 +21,7 @@ import useCurrentTab from 'hooks/useCurrentTab';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
 import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
-import { ShortsNavIcon } from 'youtube/components/ShortsGlyph';
+import { ShortFormatNavIcon } from 'youtube/components/ShortsGlyph';
 import { useYouTubeConfigStatus } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
@@ -153,11 +153,13 @@ const UserViewNav = () => {
     const isShortsEnabled = isYtConfigLoaded && ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
     const isShortsSelected = location.pathname === '/shorts';
     const shortsLabel = ytConfig.shorts?.label || 'Shorts';
+    const shortIcon = ytConfig.shorts?.icon;
+    const isFbReels = shortIcon === 'facebook-reels';
     const shortsButtonStyle = useMemo(() => ({
-        ['--lib-color' as string]: '#ff0033',
-        ['--lib-color-strong' as string]: '#ff6b6b',
-        ['--lib-rgb' as string]: '255, 0, 51'
-    } as React.CSSProperties), []);
+        ['--lib-color' as string]: isFbReels ? '#1877f2' : '#ff0033',
+        ['--lib-color-strong' as string]: isFbReels ? '#60a5fa' : '#ff6b6b',
+        ['--lib-rgb' as string]: isFbReels ? '24, 119, 242' : '255, 0, 51'
+    } as React.CSSProperties), [ isFbReels ]);
 
     if (isPending) return null;
 
@@ -179,7 +181,7 @@ const UserViewNav = () => {
                 <Button
                     variant='text'
                     color={isShortsSelected ? 'primary' : 'inherit'}
-                    startIcon={<ShortsNavIcon size={18} />}
+                    startIcon={<ShortFormatNavIcon size={18} icon={shortIcon} />}
                     component={Link}
                     to='/shorts'
                     className={isShortsSelected ? 'jf-lib-nav-btn is-active' : 'jf-lib-nav-btn'}

@@ -18,7 +18,7 @@ import { useApi } from 'hooks/useApi';
 import { useWebConfig } from 'hooks/useWebConfig';
 import globalize from 'lib/globalize';
 import LibraryBrandIcon from 'youtube/components/LibraryBrandIcon';
-import { ShortsNavIcon } from 'youtube/components/ShortsGlyph';
+import { ShortFormatNavIcon } from 'youtube/components/ShortsGlyph';
 import { useYouTubeConfigStatus } from 'youtube/hooks/useYouTubeConfig';
 import { isLibraryHidden, resolveLibraryAppearance } from 'youtube/utils/configMatcher';
 
@@ -47,6 +47,8 @@ const MainDrawerContent = () => {
     const isShortsEnabled = isYtConfigLoaded && ytConfig.shorts?.enabled !== false && ytConfig.shorts?.showInNav !== false;
     const isShortsSelected = location.pathname === '/shorts';
     const shortsLabel = ytConfig.shorts?.label || 'Shorts';
+    const shortIcon = ytConfig.shorts?.icon;
+    const shortIconColor = shortIcon === 'facebook-reels' ? '#1877f2' : '#ff0033';
 
     return (
         <>
@@ -67,8 +69,8 @@ const MainDrawerContent = () => {
                     <ListItem disablePadding>
                         <ListItemLink to='/shorts' selected={isShortsSelected}>
                             <ListItemIcon>
-                                <span className='jf-lib-icon-glyph' style={{ color: '#ff0033' }}>
-                                    <ShortsNavIcon size={20} />
+                                <span className='jf-lib-icon-glyph' style={{ color: shortIconColor }}>
+                                    <ShortFormatNavIcon size={20} icon={shortIcon} />
                                 </span>
                             </ListItemIcon>
                             <ListItemText primary={shortsLabel} />

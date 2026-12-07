@@ -10,6 +10,7 @@ import { playbackManager } from 'components/playback/playbackmanager';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
 
 import {
+    type ShortFormatIcon,
     type YouTubeWebConfig,
     getCachedYouTubeConfig,
     hasYouTubeConfigLoaded,
@@ -23,6 +24,7 @@ import {
     getCachedStatusFeed,
     getItemStatusInfo,
     loadStatusFeed,
+    resolveStatusPlatform,
     subscribeStatusFeed
 } from '../statusFeed';
 import { matchStatusKey } from '../utils/configMatcher';
@@ -449,6 +451,38 @@ function createShortsBadgeSvg(): SVGSVGElement {
     return svg;
 }
 
+function createFacebookReelsBadgeSvg(size = 20): SVGSVGElement {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('aria-hidden', 'true');
+
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', '1');
+    rect.setAttribute('y', '1');
+    rect.setAttribute('width', '22');
+    rect.setAttribute('height', '22');
+    rect.setAttribute('rx', '6');
+    rect.setAttribute('fill', '#1877f2');
+
+    const lines = document.createElementNS(SVG_NS, 'path');
+    lines.setAttribute('d', 'M1 8.2h22M8.2 1l2.5 7.2M14.3 1l2.5 7.2');
+    lines.setAttribute('stroke', '#ffffff');
+    lines.setAttribute('stroke-width', '1.5');
+    lines.setAttribute('stroke-opacity', '0.92');
+    lines.setAttribute('fill', 'none');
+
+    const play = document.createElementNS(SVG_NS, 'path');
+    play.setAttribute('d', 'M9.6 11.7v7.6l6.6-3.8-6.6-3.8z');
+    play.setAttribute('fill', '#ffffff');
+
+    svg.appendChild(rect);
+    svg.appendChild(lines);
+    svg.appendChild(play);
+    return svg;
+}
+
 function sync4kBadge(container: HTMLElement, is4K: boolean): void {
     const existing = container.querySelector('.jf-yt-card-badge-4k') as HTMLElement | null;
     if (!is4K) {
@@ -466,54 +500,98 @@ function sync4kBadge(container: HTMLElement, is4K: boolean): void {
 function syncStatusBadge(
     container: HTMLElement,
     statusEntry: StatusFeedEntry | null,
-    publishedLabel?: string
+    publishedLabel?: string,
+    platformLabels?: Record<string, string>
 ): void {
     let badgeStatus = container.querySelector('.jf-yt-card-badge-status') as HTMLElement | null;
     if (!statusEntry) {
         badgeStatus?.remove();
         return;
     }
-    const tooltip = formatStatusTooltip(statusEntry, publishedLabel);
+    const platform = resolveStatusPlatform(statusEntry);
+    const tooltip = formatStatusTooltip(statusEntry, publishedLabel, platformLabels);
+    const createSvg = () => (platform === 'facebook-reels' ? createFacebookReelsBadgeSvg() : createYouTubeBadgeSvg());
+
     if (!badgeStatus) {
         badgeStatus = document.createElement('span');
         badgeStatus.className = 'jf-yt-card-badge-status';
-        badgeStatus.appendChild(createYouTubeBadgeSvg());
+        badgeStatus.setAttribute('data-platform', platform);
+        badgeStatus.appendChild(createSvg());
         container.insertBefore(badgeStatus, container.firstChild);
+    } else if (badgeStatus.getAttribute('data-platform') !== platform) {
+        badgeStatus.setAttribute('data-platform', platform);
+        badgeStatus.textContent = '';
+        badgeStatus.appendChild(createSvg());
     }
+    badgeStatus.classList.toggle('jf-yt-card-badge-status--fb-reels', platform === 'facebook-reels');
     badgeStatus.title = tooltip;
     badgeStatus.setAttribute('aria-label', tooltip);
 }
 
-function syncShortBadge(scalable: Element, isShort: boolean): void {
+function syncShortBadge(
+    scalable: Element,
+    isShort: boolean,
+    shortIcon?: ShortFormatIcon,
+    shortLabel?: string
+): void {
     const existing = scalable.querySelector('.jf-yt-card-badge-short') as HTMLElement | null;
     if (!isShort) {
         existing?.remove();
         return;
     }
+    const iconKind: ShortFormatIcon = shortIcon === 'facebook-reels' ? 'facebook-reels' : 'youtube-shorts';
+    const labelText = (shortLabel || 'Shorts').toUpperCase();
+    const buildContent = (badge: HTMLElement) => {
+        badge.setAttribute('data-short-icon', iconKind);
+        badge.setAttribute('data-short-label', labelText);
+        badge.classList.toggle('jf-yt-card-badge-short--fb-reels', iconKind === 'facebook-reels');
+        const svg = iconKind === 'facebook-reels' ? createFacebookReelsBadgeSvg(12) : createShortsBadgeSvg();
+        const text = document.createElement('span');
+        text.textContent = labelText;
+        badge.textContent = '';
+        badge.appendChild(svg);
+        badge.appendChild(text);
+    };
+
     if (!existing) {
         const badge = document.createElement('span');
         badge.className = 'jf-yt-card-badge-short';
-        badge.appendChild(createShortsBadgeSvg());
-        const text = document.createElement('span');
-        text.textContent = 'SHORTS';
-        badge.appendChild(text);
+        buildContent(badge);
         scalable.appendChild(badge);
+    } else if (
+        existing.getAttribute('data-short-icon') !== iconKind
+        || existing.getAttribute('data-short-label') !== labelText
+    ) {
+        buildContent(existing);
     }
 }
 
-function syncCardBadges(
-    card: Element,
-    is4K: boolean,
-    isShort: boolean,
-    statusEntry: StatusFeedEntry | null,
-    publishedLabel?: string
-): void {
+interface SyncCardBadgesOptions {
+    is4K: boolean;
+    isShort: boolean;
+    statusEntry: StatusFeedEntry | null;
+    publishedLabel?: string;
+    platformLabels?: Record<string, string>;
+    shortIcon?: ShortFormatIcon;
+    shortLabel?: string;
+}
+
+function syncCardBadges(card: Element, options: SyncCardBadgesOptions): void {
+    const {
+        is4K,
+        isShort,
+        statusEntry,
+        publishedLabel,
+        platformLabels,
+        shortIcon,
+        shortLabel
+    } = options;
     const scalable = card.querySelector('.cardScalable');
     if (!scalable) {
         return;
     }
 
-    syncShortBadge(scalable, isShort);
+    syncShortBadge(scalable, isShort, shortIcon, shortLabel);
 
     let container = scalable.querySelector('.jf-yt-card-badges') as HTMLElement | null;
 
@@ -529,7 +607,7 @@ function syncCardBadges(
     }
 
     sync4kBadge(container, is4K);
-    syncStatusBadge(container, statusEntry, publishedLabel);
+    syncStatusBadge(container, statusEntry, publishedLabel, platformLabels);
 }
 
 function handleFloatingFilterChange(next: StatusFilterValue): void {
@@ -600,7 +678,7 @@ function buildFloatingBarChildren(
                 },
                 allLabel: allDefaultLabel,
                 longLabel: isVi ? 'Video dài' : 'Videos',
-                shortLabel: 'Shorts',
+                shortLabel: currentConfig.shorts?.label || 'Shorts',
                 compact: true
             })
         );
@@ -908,7 +986,15 @@ function enhanceSingleCard(
         card.removeAttribute('data-yt-state');
     }
 
-    syncCardBadges(card, is4K, format === 'short', statusEntry, currentConfig.statusFeed?.publishedLabel);
+    syncCardBadges(card, {
+        is4K,
+        isShort: format === 'short',
+        statusEntry,
+        publishedLabel: currentConfig.statusFeed?.publishedLabel,
+        platformLabels: currentConfig.statusFeed?.platformLabels,
+        shortIcon: currentConfig.shorts?.icon,
+        shortLabel: currentConfig.shorts?.label
+    });
     return { card, cardState, format };
 }
 
