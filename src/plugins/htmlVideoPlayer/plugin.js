@@ -982,6 +982,9 @@ export class HtmlVideoPlayer {
             onEndedInternal(this, elem, this.onError);
         }
 
+        this.#currentSrc = null;
+        this.#currentTime = null;
+
         this.destroyCustomTrack(elem);
 
         if (destroyPlayer) {
@@ -996,6 +999,9 @@ export class HtmlVideoPlayer {
 
         destroyHlsPlayer(this);
         destroyFlvPlayer(this);
+
+        this.#currentSrc = null;
+        this.#currentTime = null;
 
         setBackdropTransparency(TRANSPARENCY_LEVEL.None);
         document.body.classList.remove('hide-scroll');
@@ -1047,6 +1053,8 @@ export class HtmlVideoPlayer {
         const elem = e.target;
         this.destroyCustomTrack(elem);
         onEndedInternal(this, elem, this.onError);
+        this.#currentSrc = null;
+        this.#currentTime = null;
     };
 
     /**

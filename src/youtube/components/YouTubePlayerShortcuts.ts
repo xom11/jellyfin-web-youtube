@@ -60,6 +60,17 @@ function getPm(): PlaybackManagerExtended {
     return playbackManager as unknown as PlaybackManagerExtended;
 }
 
+function isPlayingVideoSafe(pm: PlaybackManagerExtended, player: unknown): boolean {
+    if (!player) {
+        return false;
+    }
+    try {
+        return Boolean(pm.isPlayingVideo?.(player));
+    } catch {
+        return false;
+    }
+}
+
 function getVisibleVideoOsd(): HTMLElement | null {
     const osd = document.getElementById('videoOsdPage');
     if (!osd || osd.classList.contains('hide') || !isVideoRoute()) {
@@ -317,7 +328,7 @@ export function mountYouTubePlayerShortcuts(): () => void {
         const osd = getVisibleVideoOsd();
         const pm = getPm();
         const player = pm.getCurrentPlayer?.();
-        if (!osd || !player || !pm.isPlayingVideo?.(player)) {
+        if (!osd || !isPlayingVideoSafe(pm, player)) {
             return;
         }
 
@@ -376,7 +387,7 @@ export function mountYouTubePlayerShortcuts(): () => void {
 
         const pm = getPm();
         const player = pm.getCurrentPlayer?.();
-        if (!player || !pm.isPlayingVideo?.(player)) {
+        if (!isPlayingVideoSafe(pm, player)) {
             return;
         }
 
@@ -513,7 +524,7 @@ export function mountYouTubePlayerShortcuts(): () => void {
 
         const pm = getPm();
         const player = pm.getCurrentPlayer?.();
-        if (!player || !pm.isPlayingVideo?.(player)) {
+        if (!isPlayingVideoSafe(pm, player)) {
             return;
         }
 

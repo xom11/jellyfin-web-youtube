@@ -1,3 +1,12 @@
+body.jf-web-shorts-active {
+    overscroll-behavior-y: contain;
+}
+
+body.jf-web-shorts-active #videoOsdPage,
+body.jf-web-shorts-active .videoPlayerContainer {
+    overscroll-behavior-y: contain;
+}
+
 .jf-web-shorts-rail {
     position: fixed;
     right: 16px;
@@ -70,10 +79,34 @@
         color: #ffd0d8;
     }
 
+    &.is-auto-next {
+        background-color: rgba(62, 166, 255, 0.22);
+        border-color: rgba(62, 166, 255, 0.65);
+        color: #cce8ff;
+    }
+
     &:focus-visible {
         outline: 2px solid #3ea6ff;
         outline-offset: 2px;
     }
+}
+
+.jf-web-shorts-mode-btn {
+    width: auto;
+    min-width: 54px;
+    height: auto;
+    padding: 0.32rem 0.36rem;
+    border-radius: 12px;
+    flex-direction: column;
+    gap: 0.16rem;
+}
+
+.jf-web-shorts-mode-label {
+    font-size: 0.58rem;
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
 }
 
 .jf-web-shorts-speed {
@@ -115,6 +148,56 @@
     padding: 0 0.3rem;
     border-radius: 999px;
     font-size: 0.72rem;
+}
+
+.jf-web-shorts-swipe-hint,
+.jf-web-shorts-toast {
+    position: fixed;
+    left: 50%;
+    z-index: 1190;
+    pointer-events: none;
+    padding: 0.42rem 0.85rem;
+    border-radius: 999px;
+    background-color: rgba(16, 16, 20, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    max-width: calc(100vw - 32px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transform: translate(-50%, -6px);
+    transition: opacity 0.14s ease, transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+
+    &.is-visible {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
+
+.jf-web-shorts-swipe-hint {
+    top: calc(env(safe-area-inset-top, 0px) + 64px);
+
+    &.is-ready {
+        background-color: rgba(62, 166, 255, 0.28);
+        border-color: rgba(62, 166, 255, 0.72);
+        color: #e2f2ff;
+    }
+
+    &.is-boundary {
+        background-color: rgba(255, 179, 0, 0.24);
+        border-color: rgba(255, 196, 61, 0.6);
+        color: #ffe7b3;
+    }
+}
+
+.jf-web-shorts-toast {
+    top: calc(env(safe-area-inset-top, 0px) + 108px);
 }
 
 @media (hover: hover) and (pointer: fine) {
